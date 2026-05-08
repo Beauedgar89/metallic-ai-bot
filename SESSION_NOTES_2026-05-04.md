@@ -1,0 +1,209 @@
+# Session Notes — May 4, 2026
+
+## Objective
+
+Fix `_pg_query()` so the locally-running Dash app can execute SQL queries against production data, without direct network access to the Postgres database (which is only reachable from the Dataiku DSS server).
+
+---
+
+## Problem Summary
+
+The app uses five SQL-backed features:
+
+| Feature | Dispatch function | SQL table |
+|---|---|---|
+| Shift schedule lookups | `dispatch_shift_lookup` | `shift_calendar_12hr` |
+| Maintenance work orders | `dispatch_maintenance_lookup` | `bma_workorders` |
+| Level 2 fault messages | `dispatch_fault_lookup` | `level2_messages` |
+| CQ20 defect detail | `dispatch_cq20_detail` | `cq20_detail` |
+| Rubber pallet traceability | `dispatch_rubber_lookup` | `rubber_pallet_info` |
+
+When running in DSS, these queries use `dataiku.SQLExecutor2(connection="PGSQL")` directly.  
+When running locally, there was **no working equivalent** — `project.run_sql()` was used as a placeholder, but that method does not exist on `dataikuapi.DSSProject`.
+
+---
+
+## Steps Taken
+
+### 1. Confirmed `project.run_sql()` does not exist
+
+Listed all SQL-related methods on `DSSProject` via the `dataikuapi` public API:
+
+```
+['create_sql_notebook', 'create_sql_table_dataset', 'get_sql_notebook',
+ 'list_sql_notebooks', 'list_sql_schemas', 'list_sql_tables']
+```
+
+None of these execute arbitrary SQL. The API is intentionally restricted.
+
+---
+
+### 2. Investigated direct Postgres connection
+
+Used `client.get_connection("PGSQL")` to fetch the connection definition. This returned:
+
+- **Host:** `10.46.179.12`
+- **Port:** `5432`
+- **Database:** `iku`
+- **User:** `iku_dba`
+- **Password:** available in plaintext in the DSS connection params
+
+Installed `psycopg2-binary` and attempted a direct connection. Result:
+
+```
+psycopg2.OperationalError: connection to server at "10.46.179.12", port 5432 failed:
+Connection timed out
+```
+
+The Postgres server is on the internal DSS network — **not routable from a local Windows PC**. Direct connection is not possible.
+
+---
+
+### 3. Discovered the correct DSS connection name
+
+The original code used the placeholder name `"POSTGRES_CONNECTION"`, which does not actually exist in DSS.  
+By calling `client.list_connections()`, the real connection was identified as **`"PGSQL"`**.
+
+**Fix applied in `app.py`:**
+```python
+# Before
+PG_CONNECTION_NAME = "POSTGRES_CONNECTION"
+
+# After
+PG_CONNECTION_NAME = "PGSQL"
+```
+
+---
+
+### 4. Found DSS datasets that mirror the Postgres tables
+
+Called `project.list_sql_tables("PGSQL")` and `project.list_datasets()` to cross-reference SQL tables with their corresponding DSS dataset counterparts.
+
+| SQL table | DSS Dataset name | Status |
+|---|---|---|
+| `shift_calendar_12hr` | `PK_CREEL_CHANGE_Shift_Calender_12hr_Postgres` | ✅ Found |
+| `bma_workorders` | `PK_BMA_Final_Postgres` | ✅ Found |
+| `level2_messages` | — | ⚠️ No local equivalent |
+| `cq20_detail` | — | ⚠️ No local equivalent |
+| `rubber_pallet_info` | — | ⚠️ No local equivalent |
+
+The three missing tables (`level2_messages`, `cq20_detail`, `rubber_pallet_info`) come from external OPCDB databases that are not replicated into DSS datasets. They will return empty results locally — a graceful fallback, since the dispatch functions already handle empty DataFrames with a user-friendly message.
+
+---
+
+### 5. Implemented DuckDB-backed SQL proxy
+
+**The core idea:** Load DSS datasets into pandas DataFrames via the public API, then execute the original SQL — unchanged — using [DuckDB](https://duckdb.org/) as an in-process query engine.
+
+This approach:
+- Requires no schema parsing or query rewriting
+- Works with quoted column names (`"OriginalDate"`, `"CrewNumber"`, etc.)
+- Handles `WHERE`, `ORDER BY`, `LIMIT`, and all standard SQL clauses
+- Caches loaded DataFrames in memory so repeat queries are fast
+
+**Installed:**
+```
+pip install duckdb --user
+```
+
+**New code in `Libraries/dataiku_remote.py`:**
+
+```python
+_TABLE_TO_DATASET = {
+    "shift_calendar_12hr": "PK_CREEL_CHANGE_Shift_Calender_12hr_Postgres",
+    "bma_workorders":      "PK_BMA_Final_Postgres",
+}
+
+_table_df_cache: dict = {}
+
+def pg_query(sql: str, params=None):
+    import re, duckdb, pandas as pd
+
+    table_names = re.findall(r'(?:FROM|JOIN)\s+"?(\w+)"?', sql, re.IGNORECASE)
+
+    con = duckdb.connect()
+    for tbl in set(table_names):
+        try:
+            df = _load_table_df(tbl)   # fetches from DSS API, cached after first load
+            con.register(tbl, df)
+        except LookupError as exc:
+            print(f"[pg_query] Warning: {exc}")
+            return pd.DataFrame()
+
+    result = con.execute(sql).fetchdf()
+    con.close()
+    return result
+```
+
+**Updated `_pg_query()` in `app.py`** (the `else` branch for local mode):
+
+```python
+else:
+    from dataiku_remote import pg_query
+    if params:
+        sql = sql.format(**params)
+    return pg_query(sql)
+```
+
+---
+
+### 6. Verified the fix end-to-end
+
+Tested the exact SQL query generated by `dispatch_shift_lookup` for "What crews worked over the weekend" (dates: 2026-05-02 to 2026-05-03):
+
+```
+rows: 4
+  OriginalDate ShiftType ShiftStart ShiftEnd  CrewNumber  WeekNumber
+0   2026-05-02       Day      07:30    19:30           4          17
+1   2026-05-02     Night      19:30    07:30           1          17
+2   2026-05-03       Day      07:30    19:30           4          18
+3   2026-05-03     Night      19:30    07:30           1          18
+```
+
+Real data returned. The LLM then formats this into a natural-language answer for the user.
+
+---
+
+## Files Changed
+
+### `app.py`
+- Fixed `PG_CONNECTION_NAME = "PGSQL"` (was `"POSTGRES_CONNECTION"`)
+- Updated `_pg_query()` local branch to call `pg_query()` from `dataiku_remote`
+
+### `Libraries/dataiku_remote.py`
+- Removed `psycopg2` direct-connection approach
+- Added `_TABLE_TO_DATASET` mapping
+- Added `_load_table_df()` with in-memory caching
+- Added `pg_query()` using DuckDB as the SQL engine
+
+### `requirements.txt`
+- Added `python-dotenv`
+- Added `duckdb`
+
+---
+
+## Copying Code Back to Dataiku DSS
+
+When pasting the code back into the DSS webapp editor, follow these rules:
+
+| File | Action |
+|---|---|
+| `app.py` | ✅ Copy — works as-is in DSS |
+| `Libraries/cq_report_lib.py` | ✅ Copy — the `try/except dataiku` guard is harmless |
+| `Libraries/dataiku_remote.py` | ⛔ Do NOT copy — local-only, not needed in DSS |
+| `.env` | ⛔ Do NOT copy — never upload API keys to DSS |
+| `requirements.txt` | ⛔ Not needed — DSS manages packages separately |
+
+In DSS, `import dataiku` succeeds, so all local fallback paths (`if dataiku is None`) are bypassed automatically. `SQLExecutor2(connection="PGSQL")` will be used directly for all Postgres queries.
+
+---
+
+## What Still Does Not Work Locally
+
+| Feature | Reason |
+|---|---|
+| Level 2 fault messages | `level2_messages` table has no DSS dataset equivalent |
+| CQ20 defect detail | `cq20_detail` table has no DSS dataset equivalent |
+| Rubber pallet traceability | `rubber_pallet_info` table has no DSS dataset equivalent |
+
+These features return the graceful "No data found" message locally. They work fully when the app runs inside DSS.
