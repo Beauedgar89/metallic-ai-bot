@@ -95,6 +95,14 @@ def get_llm_call_log() -> list:
     """Return the session LLM call log (for debugging/token tracking)."""
     return list(_llm_call_log)
 
+def get_client():
+    """
+    Return the cached DSSClient instance.
+    Ensures connection is established first.
+    Used by notifications.py to pull user secrets.
+    """
+    _get_project()   # ensures _client is initialized
+    return _client
 
 def test_connection() -> bool:
     """

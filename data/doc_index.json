@@ -1,1 +1,91 @@
-[]
+[
+  {
+    "filename": "parts_inventory_template.xlsx",
+    "text_filename": "parts_inventory_template_extracted.txt",
+    "file_path": "Maintenance/Notes/parts_inventory_template.xlsx",
+    "text_path": "Maintenance/Notes/parts_inventory_template_extracted.txt",
+    "data_path": "Maintenance/Notes/parts_inventory_template_data.json",
+    "is_tabular": true,
+    "sheet_meta": [
+      {
+        "name": "Parts Inventory",
+        "rows": 3,
+        "cols": 10,
+        "columns": [
+          "Machine *",
+          "Machine Part",
+          "Part",
+          "PDR Number",
+          "Part Number",
+          "Manufacturer",
+          "Model",
+          "Name / Description",
+          "J-Store Location",
+          "General Location"
+        ],
+        "merged": false
+      },
+      {
+        "name": "Instructions",
+        "rows": 26,
+        "cols": 2,
+        "columns": [
+          "MCal AI Assistant — Parts Inventory Template",
+          "Unnamed: 1"
+        ],
+        "merged": false
+      }
+    ],
+    "folder": "Maintenance",
+    "subfolder": "Notes",
+    "uploaded_by": "Beau Edgar",
+    "description": "Parts description with location",
+    "uploaded": "2026-05-26 09:38",
+    "char_count": 1542,
+    "sections": [
+      {
+        "chunk_index": 0,
+        "char_start": 0,
+        "char_end": 1542,
+        "title": "Parts Inventory Template Overview",
+        "keywords": [
+          "machine parts",
+          "spare parts",
+          "location tracking",
+          "inventory management",
+          "PDR number",
+          "part number lookup",
+          "manufacturer details",
+          "parts lookup",
+          "vision lens assembly",
+          "drive motor belt",
+          "core chuck bearing",
+          "J-store location",
+          "general location",
+          "maintenance cabinet",
+          "equipment parts"
+        ],
+        "summary": "Details machine parts, their locations, and inventory data for easy tracking.",
+        "char_count": 1542
+      }
+    ],
+    "keywords": [
+      "manufacturer details",
+      "parts lookup",
+      "J-store location",
+      "part number lookup",
+      "spare parts",
+      "location tracking",
+      "maintenance cabinet",
+      "equipment parts",
+      "machine parts",
+      "drive motor belt",
+      "core chuck bearing",
+      "general location",
+      "inventory management",
+      "vision lens assembly",
+      "PDR number"
+    ],
+    "doc_overview": "This document is a comprehensive template for cataloging machine parts, including their descriptions, locations, and inventory details. It covers all essential information needed for efficient tracking and management of parts. Users should refer to this document when clarifying inventory specifics or identifying part locations."
+  }
+]

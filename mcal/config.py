@@ -100,3 +100,30 @@ GRAY       = "#9EA3B0"
 WHITE      = "#FFFFFF"
 COLOR_GOOD = "#1A7F4B"
 COLOR_BAD  = "#C0392B"
+
+# ── Parts inventory ───────────────────────────────────────────────────────
+PARTS_INVENTORY_COLUMNS = [
+    "Machine",
+    "Machine Part",
+    "Part",
+    "PDR Number",
+    "Part Number",
+    "Manufacturer",
+    "Model",
+    "Name / Description",
+    "J-Store Location",
+    "General Location",
+]
+
+PARTS_FIELD_PROMPTS = {
+    "Machine":            ("What machine or system is this part for?\n*(e.g. CQ Camera System, Creel 1, Wind-Up)*", True),
+    "Machine Part":       ("What specific component within that machine?\n*(e.g. Camera 1, Test Board Assembly — or say **skip**)*", False),
+    "Part":               ("What is the part name?\n*(e.g. Lens Assembly, Drive Belt — or **skip**)*", False),
+    "PDR Number":         ("PDR number? *(or **skip**)*", False),
+    "Part Number":        ("Manufacturer / internal part number? *(or **skip**)*", False),
+    "Manufacturer":       ("Manufacturer name? *(e.g. Cognex, SEW, SKF — or **skip**)*", False),
+    "Model":              ("Manufacturer model or series? *(or **skip**)*", False),
+    "Name / Description": ("Description of what this part is and what it does? *(or **skip**)*", False),
+    "J-Store Location":   ("J-Store storeroom location code? *(e.g. A3-12 — or **skip**)*", False),
+    "General Location":   ("General physical location? *(e.g. Cabinet B, Electrical Room 101 — or **skip**)*", False),
+}

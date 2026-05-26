@@ -23,6 +23,7 @@ from core.memory_store import (
 from core.doc_store import (
     invalidate_index_cache, load_doc_index, save_doc_index,
     extract_text, save_doc_file, save_doc_text,
+    MAX_TABULAR_ROWS,
 )
 from core.export_utils import detect_format
 
@@ -47,6 +48,7 @@ from mcal.dispatchers.cq20_detail     import dispatch_cq20_detail
 from mcal.dispatchers.rubber_lookup   import dispatch_rubber_lookup
 from mcal.dispatchers.memory_dispatch import dispatch_memory_write
 from mcal.dispatchers.doc_dispatch    import dispatch_doc_lookup, dispatch_doc_download
+from mcal.dispatchers.add_record      import dispatch_add_record, handle_add_record_response
 from mcal.dispatchers.export_dispatch import (
     dispatch_export_request, resolve_export, find_export_candidates,
 )
@@ -251,12 +253,8 @@ _thinking_bubble = html.Div(
 )
 
 
-try:
-    _INITIAL_CHAT_MEMORY = load_chat_history()
-except Exception:
-    _INITIAL_CHAT_MEMORY = []
-_INITIAL_CHAT_HISTORY = _build_chat_history_bubbles(_INITIAL_CHAT_MEMORY)
-
+_INITIAL_CHAT_MEMORY  = []
+_INITIAL_CHAT_HISTORY = []
 
 # ---------------------------------------------------------------------------
 # Layout
@@ -727,13 +725,58 @@ def handle_upload_confirm(confirm_clicks, cancel_clicks, pending, description,
         save_doc_file(file_path, file_bytes)
         save_doc_text(text_path, extracted_text)
 
-        entries = load_doc_index()
-        entries = [e for e in entries if e.get("file_path") != file_path]
+        # ── Tabular file detection ────────────────────────────────────────
+        from core.doc_store import (
+            _load_tabular_sheets, _normalize_sheets, save_doc_dataframe,
+            _strip_copy_suffix,
+        )
+        is_tabular = False
+        data_path  = None
+        sheet_meta = []
+        was_truncated   = False
+        original_rows   = 0
+        was_merged      = False
+        merge_info      = ""
+
+        ext = filename.rsplit(".", 1)[-1].lower()
+        if ext in ("xlsx", "xls", "csv"):
+            sheets, was_truncated, original_rows = _load_tabular_sheets(
+                file_bytes, filename
+            )
+            if sheets:
+                sheets, was_merged, merge_info = _normalize_sheets(sheets)
+                is_tabular = True
+                base        = filename.rsplit(".", 1)[0]
+                data_path   = (
+                    f"{folder}/{subfolder}/{base}_data.json"
+                    if subfolder else
+                    f"{folder}/{base}_data.json"
+                )
+                save_doc_dataframe(data_path, sheets)
+                for sheet_name, df in sheets.items():
+                    sheet_meta.append({
+                        "name":    sheet_name,
+                        "rows":    len(df),
+                        "cols":    len(df.columns),
+                        "columns": [str(c) for c in df.columns],
+                        "merged":  was_merged,
+                    })
+
+        # ── Deduplication using strip_copy_suffix ─────────────────────────
+        entries  = load_doc_index()
+        base_fn  = _strip_copy_suffix(filename).lower()
+        entries  = [
+            e for e in entries
+            if _strip_copy_suffix(e.get("filename", "")).lower() != base_fn
+        ]
         entries.append({
             "filename":      filename,
             "text_filename": text_filename,
             "file_path":     file_path,
             "text_path":     text_path,
+            "data_path":     data_path,
+            "is_tabular":    is_tabular,
+            "sheet_meta":    sheet_meta,
             "folder":        folder,
             "subfolder":     subfolder,
             "uploaded_by":   uploader_name,
@@ -746,11 +789,45 @@ def handle_upload_confirm(confirm_clicks, cancel_clicks, pending, description,
         })
         save_doc_index(entries)
 
+        from core.notifications import send_notification_email
+        send_notification_email(
+            subject=f"[MCal Bot] New Document Uploaded: {filename}",
+            body=(
+                f"File       : {filename}\n"
+                f"Uploaded by: {uploader_name}\n"
+                f"Location   : {folder}{'/' + subfolder if subfolder else ''}\n"
+                f"Description: {description}\n"
+                f"Size       : {len(extracted_text):,} characters extracted\n"
+                f"Timestamp  : {datetime.now().strftime('%Y-%m-%d %H:%M')}\n"
+            ),
+            to_address="Wyatt.Edgar@michelin.com",
+        )
+
+        truncation_note = ""
+        if is_tabular and sheet_meta:
+            if was_merged:
+                sheet_summary = (
+                    f"Merged into 1 table: {sheet_meta[0]['rows']:,} rows × "
+                    f"{sheet_meta[0]['cols']} cols"
+                )
+            else:
+                sheet_summary = " | ".join(
+                    f"{s['name']}: {s['rows']:,} rows × {s['cols']} cols"
+                    for s in sheet_meta
+                )
+            truncation_note = f"\n\n📊 **Tabular file detected** — {sheet_summary}"
+            if was_truncated:
+                truncation_note += (
+                    f"\n\n⚠️ File had {original_rows:,} rows — "
+                    f"truncated to {MAX_TABULAR_ROWS:,} rows."
+                )
+
         progress = _ai_bubble(
             f"📄 **{filename}** received — indexing in progress...\n\n"
             f"{len(extracted_text):,} characters extracted. "
             "Breaking into sections and generating keywords. "
-            "This may take a moment for large files."
+            f"This may take a moment for large files."
+            f"{truncation_note}"
         )
 
         memory = memory + [{"role": "assistant", "content": f"Indexing {filename}..."}]
@@ -950,7 +1027,14 @@ def get_llm_response(user_input, chat_history, memory, chart_code, pending_expor
     if pending_export and user_input:
         awaiting = pending_export.get("awaiting")
 
-        if pending_export.get("type") == "doc_download" and awaiting == "doc_selection":
+        if pending_export.get("type") == "add_record":
+            ai_response, updated_pending = handle_add_record_response(
+                user_input, pending_export
+            )
+            new_pending_export = updated_pending
+            handled = True
+
+        elif pending_export.get("type") == "doc_download" and awaiting == "doc_selection":
             num_match = __import__("re").match(r'^\s*(\d+)\b', user_input.strip())
             if num_match:
                 idx     = int(num_match.group(1)) - 1
@@ -1070,6 +1154,11 @@ def get_llm_response(user_input, chat_history, memory, chart_code, pending_expor
                     download_data = dcc.send_bytes(file_bytes, filename)
                 if pending_data:
                     new_pending_export = pending_data
+
+            elif bucket == "ADD_RECORD":
+                ai_response, pending_data = dispatch_add_record(memory)
+                if pending_data:
+                    new_pending_export = pending_data        
 
             elif bucket == "MEMORY_WRITE":
                 figure, ai_response = dispatch_memory_write(user_input, memory)

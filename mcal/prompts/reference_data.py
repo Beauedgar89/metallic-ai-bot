@@ -88,6 +88,9 @@ CQ_COLUMN_SEMANTICS = (
     "  ALREADY percentages. NEVER use to compute crew-specific CQ metrics.\n"
     "- _Year, _Month: integer year/month derived from DateMfg.\n"
     "- _Family: string version of Family column.\n\n"
+    "- Total_CQ20_Len: raw column from source data — prefer Total_CQ20_Length instead.\n"
+    "- All CQ*_Length columns (e.g. CQ20_Length, CQ120_Length): raw METERS.\n"
+    "  Divide by TotalLength * 100 to get percentage.\n"
 
     "df_roll:\n"
     "- TotCQ20RollLenPerc: Total CQ20 % of roll length. ALREADY a percentage.\n"
@@ -97,6 +100,9 @@ CQ_COLUMN_SEMANTICS = (
     "- _Crew: integer crew number (1-4). Always use _Crew for crew filtering.\n"
     "- _Year, _Month: integer year/month.\n"
     "- _Family: string family code.\n"
+    "- TotCQ20RollLenPerc same as Total_CQ20_Roll_meter_perc — redundant column.\n"
+    "- All CQ*_Roll_Length columns: raw METERS.\n"
+    "- All CQ*_Roll_meter_perc columns: ALREADY percentages. DO NOT multiply by 100.\n"
 )
 
 DT_CODE_CONTEXT = """
@@ -157,6 +163,7 @@ MACHINE CODE REFERENCE:
 
 SCRAP_CONTEXT = """
 SCRAP COLUMN REFERENCE:
+  Wgt M2                 = Weight per square meter for the quality (grams)
   WgdBOSCableScrapKGs    = Bare cable scrap at series start (setup)
   WgdRubberScrapKgs      = Rubber scrap during production
   WgdCTNCTissueScrapKGs  = Tissue scrap at the CTNC repair post

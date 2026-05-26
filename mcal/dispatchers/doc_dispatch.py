@@ -11,12 +11,157 @@ import logging
 from core.llm_client import llm_complete
 from core.doc_store import (
     load_doc_index, load_doc_text, load_doc_file,
-    build_doc_keyword_context,
+    load_doc_dataframe, build_doc_keyword_context,
 )
+from core.sql_utils import pg_query
+import pandas as pd
 from mcal.bot_context import build_prompt
 
 logger = logging.getLogger(__name__)
 
+def dispatch_table_lookup(user_input: str, entry: dict) -> tuple:
+    """
+    Answer a structured query against an uploaded Excel/CSV file using LLM codegen.
+    Returns (None, response_text).
+    """
+    sheets = load_doc_dataframe(entry)
+    if not sheets:
+        return None, (
+            f"I found **{entry['filename']}** but couldn't load its data. "
+            "The file may need to be re-uploaded."
+        )
+
+    # Strip whitespace from column names
+    sheets = {
+        k: v.rename(columns=lambda c: str(c).strip())
+        for k, v in sheets.items()
+    }
+
+    sheet_meta = entry.get("sheet_meta", [])
+    is_single  = len(sheets) == 1
+
+    # ── Describe request — no codegen needed ──────────────────────────────
+    describe_triggers = [
+        "what columns", "list columns", "what fields", "show columns",
+        "describe the file", "describe the sheet", "what's in this",
+        "what sheets", "how many rows", "show me the structure",
+    ]
+    if any(t in user_input.lower() for t in describe_triggers):
+        lines = [f"Here's the structure of **{entry['filename']}**:\n"]
+        for meta in sheet_meta:
+            lines.append(
+                f"**Sheet: {meta['name']}** — {meta['rows']:,} rows, "
+                f"{meta['cols']} columns\n"
+                f"Columns: {', '.join(meta['columns'])}\n"
+            )
+        return None, "\n".join(lines)
+
+    # ── Build schema context ───────────────────────────────────────────────
+    schema_sections = []
+    for sheet_name, df in sheets.items():
+        schema     = df.dtypes.reset_index()
+        schema.columns = ["Column", "Type"]
+        schema_str = schema.to_string(index=False)
+        sample_lines = []
+        for col in df.columns[:20]:
+            try:
+                vals = df[col].dropna().unique()[:5].tolist()
+                sample_lines.append(f"  {col}: {vals}")
+            except Exception:
+                pass
+        schema_sections.append(
+            f"--- Sheet: '{sheet_name}' ({len(df):,} rows) ---\n"
+            f"{schema_str}\n"
+            f"Sample values:\n" + "\n".join(sample_lines)
+        )
+    schema_context = "\n\n".join(schema_sections)
+
+    # ── Access instructions ────────────────────────────────────────────────
+    was_merged = any(m.get("merged") for m in sheet_meta)
+
+    if "__merged__" in sheets:
+        merged_cols = list(sheets["__merged__"].columns)
+        sheet_col   = "_Source_Sheet" if "_Source_Sheet" in merged_cols else "_Sheet"
+        orig_names  = sheets["__merged__"][sheet_col].unique().tolist()
+        access_instructions = (
+            f"All sheets merged into one DataFrame: `df`\n"
+            f"Original sheet names in `{sheet_col}` column: {orig_names}\n\n"
+            f"Search across all sheets:\n"
+            f"  found = df[df['Part Number'].str.upper() == 'ABC123']\n"
+        )
+    elif is_single:
+        sheet_name = list(sheets.keys())[0]
+        access_instructions = (
+            f"Single DataFrame: `df`  (sheet: '{sheet_name}')\n"
+        )
+    else:
+        sheet_list = "\n".join(
+            f"  sheets['{name}'] → {len(df):,} rows"
+            for name, df in sheets.items()
+        )
+        access_instructions = (
+            f"Multiple sheets with different schemas — access via `sheets` dict:\n"
+            f"{sheet_list}\n"
+        )
+
+    codegen_prompt = (
+        build_prompt(
+            f"You are answering a user question about an uploaded file: "
+            f"**{entry['filename']}**\n"
+            f"Description: {entry.get('description', '')}\n\n"
+            f"DATA STRUCTURE:\n{schema_context}\n\n"
+            f"HOW TO ACCESS THE DATA:\n{access_instructions}\n\n"
+            "CODING RULES:\n"
+            "- Store your final answer as a plain string in `RESULT`.\n"
+            "- Use bracket notation for column names: df['Column Name']\n"
+            "- For exact lookups: df[df['Part'].str.upper() == 'ABC123']\n"
+            "- For partial lookups: df[df['Desc'].str.contains('bolt', case=False, na=False)]\n"
+            "- For multi-row results, format clearly — one record per line:\n"
+            "  RESULT = '\\n'.join(f\"{r['Part']} | {r['Location']}\" "
+            "for _, r in found.iterrows())\n"
+            "- If nothing matches: RESULT = 'No matching records found.'\n"
+            "- Do NOT use import statements. Available: df, sheets, pd.\n"
+            "- RESULT must be a string.\n\n"
+            "MISSING FIELD RULES:\n"
+            "- Always show fields that have values first.\n"
+            "- Note blank fields separately.\n"
+            "- If NO record exists: RESULT = \"No matching record found. "
+            "You can add one by saying 'add a parts record'.\"\n\n"
+            f"User question: {user_input}\n\n"
+            "Write short Python. Store answer in RESULT. No imports, no print."
+        )
+    )
+
+    try:
+        from core.sandbox import sandbox_exec
+        code          = llm_complete(codegen_prompt, purpose="data_lookup_codegen")
+        generated     = code.strip().replace("```python", "").replace("```", "").strip()
+        first_df      = list(sheets.values())[0]
+        sandbox_vars  = {"df": first_df, "sheets": sheets, "pd": pd}
+        local_ns      = sandbox_exec(generated, extra_vars=sandbox_vars)
+        result        = local_ns.get("RESULT", "No result returned.")
+
+        folder_path = entry.get("folder", "")
+        if entry.get("subfolder"):
+            folder_path += f"/{entry['subfolder']}"
+        sheet_note = (
+            f"{len(sheets)} sheets" if len(sheets) > 1
+            else f"sheet: {list(sheets.keys())[0]}"
+        )
+        return None, (
+            f"{result}\n\n"
+            f"*Source: {entry['filename']} — {folder_path} | {sheet_note}*"
+        )
+
+    except RuntimeError as e:
+        return None, str(e)
+    except Exception as e:
+        logger.error("Table lookup error for %s: %s", entry["filename"], e)
+        return None, (
+            f"I ran into an error querying **{entry['filename']}**: `{str(e)}`\n\n"
+            "Try rephrasing — for example: \"Find part number ABC123\" or "
+            "\"List all parts in location A1\"."
+        )
 
 def dispatch_doc_lookup(user_input: str, memory: list) -> tuple:
     """
@@ -91,6 +236,23 @@ def dispatch_doc_lookup(user_input: str, memory: list) -> tuple:
             "I couldn't find a relevant document for that question. "
             "Try asking what documents are available, or upload a relevant file."
         )
+
+    # ── Safety net: always include tabular inventory files for parts questions ──
+    location_triggers = ["location", "where is", "located", "j-store", "part number", "pdr"]
+    if any(t in user_input.lower() for t in location_triggers):
+        for i, e in enumerate(entries, 1):
+            if e.get("is_tabular") and e.get("data_path") and i not in selected:
+                selected.append(i)
+
+    # ── Tabular routing — handle before text-based lookup ─────────────────
+    tabular_candidates = [
+        entries[i - 1] for i in selected
+        if entries[i - 1].get("is_tabular") and entries[i - 1].get("data_path")
+    ]
+    if tabular_candidates:
+        logger.info("Routing to table lookup: %s", tabular_candidates[0]["filename"])
+        return dispatch_table_lookup(user_input, tabular_candidates[0])
+
 
     # Step 2 — load and score sections
     question_words = set(

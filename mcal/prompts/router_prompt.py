@@ -87,6 +87,13 @@ DOC_DOWNLOAD = give me the actual file.
 DOC_LOOKUP - Answer a question by referencing an uploaded document.
 Examples: "What does the procedure say about CQ20?",
 "What documents do you have access to?", "List the documents you have"
+- "Where is part X located?" → DOC_LOOKUP (if a parts list has been uploaded)
+- "What is the location of [part name]?" → DOC_LOOKUP
+- "Do we have [part] in stock?" → DOC_LOOKUP
+- "Look up [part name or number]" → DOC_LOOKUP
+- Any inventory, part number, or parts location question → DOC_LOOKUP
+NOTE: If the system context shows an uploaded spreadsheet covering parts,
+inventory, or locations, ALWAYS route parts questions to DOC_LOOKUP.
 
 MEMORY_WRITE - Save, recall, or delete something from bot memory, OR
 answer a question that can be answered from a saved memory note.
@@ -96,6 +103,18 @@ Examples: "Remember that CQ20 target for Family 1055 is 0.15%",
 EXPORT_REQUEST - Export or download chat content as a file.
 Examples: "Export the shift summary as a PDF",
 "Give me that as a Word doc", "Save that as a text file"
+
+ADD_RECORD - The user wants to add a new entry to the parts inventory or spare
+parts location list. This includes:
+- "Add a parts record"
+- "I want to log a new spare part"
+- "Add a part location"
+- "New parts entry"
+- "Log a spare part for [machine]"
+- "Add an inventory record"
+- Any request to create/add/log/register a new part in the inventory
+KEY DISTINCTION: ADD_RECORD is ONLY for creating new records.
+Parts LOOKUP questions go to DOC_LOOKUP instead.
 
 CLARIFY - The question is too vague or missing critical information.
 Examples: "tell me about CQ20", "how are we doing?", "show me a chart"
@@ -131,4 +150,5 @@ VALID_BUCKETS = {
     "MEMORY_WRITE",
     "DOC_LOOKUP",
     "DOC_DOWNLOAD",
+    "ADD_RECORD"
 }
