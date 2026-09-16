@@ -81,6 +81,39 @@ def save_doc_index(entries: list) -> bool:
 		return False
 
 
+def delete_document_entry(filename: str) -> int:
+	"""Delete a document by exact filename and remove any stored extracted files."""
+	if not filename or not filename.strip():
+		return 0
+
+	entries = load_doc_index()
+	target = filename.strip()
+	remaining = []
+	removed = 0
+
+	for entry in entries:
+		if entry.get("filename", "").lower() == target.lower():
+			removed += 1
+			for key in ("file_path", "text_path"):
+				rel_path = entry.get(key)
+				if not rel_path:
+					continue
+				try:
+					path = _DOC_FILES_DIR / rel_path if key == "file_path" else _DOC_TEXT_DIR / rel_path
+					if path.exists():
+						path.unlink()
+				except Exception as exc:
+					logger.warning("Could not delete document asset %s: %s", rel_path, exc)
+		else:
+			remaining.append(entry)
+
+	if removed:
+		save_doc_index(remaining)
+		invalidate_index_cache()
+		return removed
+	return 0
+
+
 def invalidate_index_cache() -> None:
 	"""Force next load_doc_index() to re-read from disk."""
 	global _index_cache
@@ -157,6 +190,8 @@ def extract_text(filename: str, file_bytes: bytes) -> str:
 		return _extract_pdf(file_bytes)
 	elif ext == "docx":
 		return _extract_docx(file_bytes)
+	elif ext == "doc":
+		return _extract_doc(file_bytes)
 	elif ext in ("xlsx", "xls"):
 		return _extract_xlsx(file_bytes)
 	elif ext == "csv":
@@ -168,6 +203,16 @@ def extract_text(filename: str, file_bytes: bytes) -> str:
 			return file_bytes.decode("latin-1", errors="replace")
 	else:
 		logger.warning("Unsupported file type for extraction: %s", ext)
+		return ""
+
+
+def _extract_doc(file_bytes: bytes) -> str:
+	try:
+		from legacy_doc import extract_text as legacy_extract
+		result = legacy_extract(file_bytes)
+		return result.text or ""
+	except Exception as e:
+		logger.error("DOC (legacy) extraction failed: %s", e)
 		return ""
 
 

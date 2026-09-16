@@ -91,6 +91,40 @@ def llm_complete(prompt: str, purpose: str = "general", model_id: str = None) ->
     return resp.text
 
 
+def embed_texts(texts: list[str], model_id: str = None) -> list[list[float]]:
+    """Return embeddings for text via the Dataiku-connected OpenAI embedding model."""
+    if not texts:
+        return []
+
+    resolved_model = (
+        model_id
+        or os.getenv("DSS_LLM_ID_EMBED")
+        or os.getenv("DATAIKU_EMBEDDING_MODEL_ID")
+        or "azureopenai:CDL-OPENAI-D2-GBL:text-embedding-ada-002"
+    )
+
+    try:
+        llm = _get_project().get_llm(resolved_model)
+        query = llm.new_embeddings(text_overflow_mode="TRUNCATE")
+        for text in texts:
+            query.add_text(text)
+        response = query.execute()
+        vectors = response.get_embeddings()
+        logger.info(
+            "Embedding query via Dataiku model %s: %d texts -> %d vectors",
+            resolved_model,
+            len(texts),
+            len(vectors),
+        )
+        return vectors
+    except Exception as exc:
+        raise RuntimeError(
+            "The Dataiku-connected OpenAI embedding model is not reachable. "
+            f"Check DSS_LLM_ID_EMBED in .env and confirm the embedding deployment is available. "
+            f"Model: {resolved_model}. Error: {exc}"
+        ) from exc
+
+
 def get_llm_call_log() -> list:
     """Return the session LLM call log (for debugging/token tracking)."""
     return list(_llm_call_log)

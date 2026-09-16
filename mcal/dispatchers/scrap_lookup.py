@@ -98,23 +98,30 @@ def dispatch_scrap_lookup(params: dict, user_input: str, memory: list) -> tuple:
 
     by_crew    = result_df.groupby("Crew")["TotalScrapKGs"].sum().sort_values(ascending=False).to_dict()
     by_quality = result_df.groupby("Quality")["TotalScrapKGs"].sum().sort_values(ascending=False).head(5).to_dict()
+    by_series  = result_df.groupby("Ser_ID")["TotalScrapKGs"].sum().sort_values(ascending=False).head(10).to_dict()
     result_str = result_df.head(50).to_string(index=False, max_colwidth=20)
 
     prompt = (
         build_system_context() +
-        f"You are a scrap analysis assistant for the Metallic Calender.\n"
+        f"You are a scrap analysis assistant for the Metallic Calender at Michelin US2.\n"
         f"{SCRAP_CONTEXT}\n\n"
-        f"The user asked: {user_input}\n\n"
-        f"Records: {total_found} shift records\n\n"
+        f"User asked: {user_input}\n\n"
+        f"Records found: {total_found} shift records\n\n"
         f"TOTALS:\n"
-        f"  Total: {total_scrap_kg:,.1f} kg | {total_sq_m:,.1f} sq meters\n"
-        f"  BOS Cable: {bos_kg:,.1f} kg | EOS Cable: {eos_kg:,.1f} kg\n"
-        f"  Rubber: {rubber_kg:,.1f} kg | CTNC: {ctnc_kg:,.1f} kg | CL: {cl_kg:,.1f} kg\n\n"
+        f"  Total Scrap: {total_scrap_kg:,.1f} kg | {total_sq_m:,.1f} sq meters\n"
+        f"  BOS Cable:   {bos_kg:,.1f} kg\n"
+        f"  EOS Cable:   {eos_kg:,.1f} kg\n"
+        f"  Rubber:      {rubber_kg:,.1f} kg\n"
+        f"  CTNC Tissue: {ctnc_kg:,.1f} kg\n"
+        f"  CL Tissue:   {cl_kg:,.1f} kg\n\n"
         f"By crew: {by_crew}\n"
-        f"By quality (top 5): {by_quality}\n\n"
+        f"By quality: {by_quality}\n"
+        f"By series (top 10): {by_series}\n\n"
         f"Sample records (first 50):\n{result_str}\n\n"
-        "Summarize clearly. Lead with total KGs and sq meters. "
-        "Break down by type. Compare crews/qualities if multiple. Keep it concise."
+        "Summarize the scrap clearly. Lead with total KGs and square meters. "
+        "Break down by scrap type (cable vs tissue vs rubber). "
+        "If multiple crews or qualities, compare them. "
+        "Note which type contributed most. Keep it concise with bullet points."
     )
 
     try:

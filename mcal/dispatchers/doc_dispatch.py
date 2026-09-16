@@ -9,10 +9,87 @@ import re
 import logging
 
 from core.llm_client import llm_complete
+
+
+def _tokenize_for_match(text: str) -> set[str]:
+    """Split a question or document field into normalized tokens for ranking."""
+    return {
+        t.lower()
+        for t in re.split(r"[^a-z0-9]+", (text or "").lower())
+        if len(t) > 2
+    }
+
+
+def _heuristic_document_matches(user_input: str, entries: list[dict]) -> list[int]:
+    """Rank indexed documents by direct keyword and metadata overlap."""
+    target = _tokenize_for_match(user_input)
+    if not target:
+        return []
+
+    scored: list[tuple[int, int]] = []
+    for idx, entry in enumerate(entries, start=1):
+        text_fields = [
+            entry.get("filename", ""),
+            entry.get("description", ""),
+            entry.get("doc_overview", ""),
+            " ".join(entry.get("keywords", [])),
+            " ".join(sec.get("title", "") for sec in entry.get("sections", [])),
+        ]
+        haystack = " ".join(text_fields)
+        tokens = _tokenize_for_match(haystack)
+        overlap = len(target & tokens)
+        if overlap == 0:
+            continue
+
+        question_lower = user_input.lower()
+        phrase_bonus = 0
+        for phrase in [
+            entry.get("filename", "").lower(),
+            *[k.lower() for k in entry.get("keywords", [])],
+            *[sec.get("title", "").lower() for sec in entry.get("sections", [])],
+        ]:
+            if phrase and phrase in question_lower:
+                phrase_bonus += 2
+
+        score = overlap * 5 + phrase_bonus
+        scored.append((score, idx))
+
+    if not scored:
+        return []
+
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [idx for _, idx in scored[: min(len(entries), 3)]]
+
+
+def _normalize_column_name(raw_name: object) -> str:
+    """Create a safe, stable column label for LLM-generated table lookups."""
+    text = str(raw_name).strip()
+    if not text:
+        return "Column"
+    normalized = re.sub(r"[^A-Za-z0-9]+", " ", text).strip()
+    normalized = re.sub(r"\s+", "_", normalized)
+    return normalized or "Column"
+
+
+def _normalize_dataframe_columns(df) -> object:
+    """Rename DataFrame columns to safe names while preserving uniqueness."""
+    counts: dict[str, int] = {}
+    renamed: dict[object, str] = {}
+
+    for col in list(df.columns):
+        base = _normalize_column_name(col)
+        counts[base] = counts.get(base, 0) + 1
+        final_name = base if counts[base] == 1 else f"{base}_{counts[base]}"
+        renamed[col] = final_name
+
+    return df.rename(columns=renamed)
+
+
 from core.doc_store import (
     load_doc_index, load_doc_text, load_doc_file,
     load_doc_dataframe, build_doc_keyword_context,
 )
+from core.vector_store import vector_search
 from core.sql_utils import pg_query
 import pandas as pd
 from mcal.bot_context import build_prompt
@@ -31,9 +108,9 @@ def dispatch_table_lookup(user_input: str, entry: dict) -> tuple:
             "The file may need to be re-uploaded."
         )
 
-    # Strip whitespace from column names
+    # Normalize column names for stable, LLM-friendly lookup code.
     sheets = {
-        k: v.rename(columns=lambda c: str(c).strip())
+        k: _normalize_dataframe_columns(v)
         for k, v in sheets.items()
     }
 
@@ -113,7 +190,8 @@ def dispatch_table_lookup(user_input: str, entry: dict) -> tuple:
             f"HOW TO ACCESS THE DATA:\n{access_instructions}\n\n"
             "CODING RULES:\n"
             "- Store your final answer as a plain string in `RESULT`.\n"
-            "- Use bracket notation for column names: df['Column Name']\n"
+            "- Use the exact column names shown in the schema below.\n"
+            "- Column names have already been normalized to safe names such as `Machine`, `PDR_Number`, `J_Store_Location`.\n"
             "- For exact lookups: df[df['Part'].str.upper() == 'ABC123']\n"
             "- For partial lookups: df[df['Desc'].str.contains('bolt', case=False, na=False)]\n"
             "- For multi-row results, format clearly — one record per line:\n"
@@ -162,6 +240,18 @@ def dispatch_table_lookup(user_input: str, entry: dict) -> tuple:
             "Try rephrasing — for example: \"Find part number ABC123\" or "
             "\"List all parts in location A1\"."
         )
+
+def _looks_like_parts_lookup(user_input: str) -> bool:
+    """Return True only for inventory/parts-location questions that should query the spreadsheet."""
+    text = user_input.lower()
+    parts_terms = [
+        "part number", "part no", "pdr", "j-store", "j store", "where is",
+        "located", "location", "general location", "manufacturer", "inventory",
+        "stock", "spare part", "parts list", "machine part", "part name",
+        "spare parts", "machine part", "location of", "what parts"
+    ]
+    return any(term in text for term in parts_terms)
+
 
 def dispatch_doc_lookup(user_input: str, memory: list) -> tuple:
     """
@@ -219,6 +309,7 @@ def dispatch_doc_lookup(user_input: str, memory: list) -> tuple:
         "No explanation, no markdown, no backticks."
     )
 
+    heuristic_selected = _heuristic_document_matches(user_input, entries)
     try:
         raw      = llm_complete(selection_prompt, purpose="doc_selection")
         raw      = raw.strip().replace("```json", "").replace("```", "").strip()
@@ -232,33 +323,66 @@ def dispatch_doc_lookup(user_input: str, memory: list) -> tuple:
     selected = [i for i in selected if isinstance(i, int) and 1 <= i <= len(entries)]
 
     if not selected:
+        selected = heuristic_selected
+
+    if not selected:
         return None, (
             "I couldn't find a relevant document for that question. "
             "Try asking what documents are available, or upload a relevant file."
         )
 
-    # ── Safety net: always include tabular inventory files for parts questions ──
-    location_triggers = ["location", "where is", "located", "j-store", "part number", "pdr"]
-    if any(t in user_input.lower() for t in location_triggers):
+    # ── Safety net: only include tabular inventory files for actual parts lookups ──
+    if _looks_like_parts_lookup(user_input):
         for i, e in enumerate(entries, 1):
             if e.get("is_tabular") and e.get("data_path") and i not in selected:
                 selected.append(i)
 
-    # ── Tabular routing — handle before text-based lookup ─────────────────
+    # ── Tabular routing only for real parts/inventory questions ─────────────────
     tabular_candidates = [
         entries[i - 1] for i in selected
         if entries[i - 1].get("is_tabular") and entries[i - 1].get("data_path")
     ]
-    if tabular_candidates:
+    non_tabular_candidates = [
+        entries[i - 1] for i in selected
+        if not entries[i - 1].get("is_tabular")
+    ]
+    if tabular_candidates and (_looks_like_parts_lookup(user_input) or not non_tabular_candidates):
         logger.info("Routing to table lookup: %s", tabular_candidates[0]["filename"])
         return dispatch_table_lookup(user_input, tabular_candidates[0])
 
 
-    # Step 2 — load and score sections
+    # Step 2 — vector retrieval through Chroma (preferred semantic search)
+    # Fold the matches into the final answer generation instead of returning
+    # raw excerpts immediately. This allows the LLM to turn them into a natural,
+    # person-friendly troubleshooting flow.
+    vector_hits = vector_search(user_input, k=5)
+    vector_context = []
+    doc_chunks = []
+
+    if vector_hits:
+        for hit in vector_hits:
+            meta = hit.get("metadata") or {}
+            text = (hit.get("text") or "").strip()
+            if not text:
+                continue
+            src = meta.get("filename") or "uploaded document"
+            loc = meta.get("folder") or ""
+            sub = meta.get("subfolder") or ""
+            if sub:
+                loc = f"{loc}/{sub}" if loc else sub
+            vector_context.append(f"**{src}** ({loc})\n{text[:1200]}")
+
+    if vector_context:
+        vector_context_block = "\n\n---\n\n".join(vector_context)
+        doc_chunks.append(
+            "=== VECTOR MATCHES FROM UPLOADED DOCUMENTS ===\n"
+            f"{vector_context_block}"
+        )
+
+    # Step 3 — load and score sections
     question_words = set(
         w.lower() for w in re.split(r'\W+', user_input) if len(w) > 3
     )
-    doc_chunks = []
 
     for idx in selected:
         entry     = entries[idx - 1]
@@ -311,9 +435,24 @@ def dispatch_doc_lookup(user_input: str, memory: list) -> tuple:
         "Answer the user's question using ONLY the document sections below.\n"
         "If the answer is not in the sections, say so and suggest where to look.\n"
         "Always cite which document and section your answer comes from.\n\n"
+        "IMPORTANT RESPONSE STYLE:\n"
+        "- Rewrite the answer as a short, practical troubleshooting flow for a person on the floor.\n"
+        "- Use a logical progression: 1) what to check, 2) what to do if it happens, 3) what to do if it continues, 4) when to escalate.\n"
+        "- Keep it natural and easy to follow, like a flow chart or checklist.\n"
+        "- Do NOT paste raw text dumps or long document excerpts.\n"
+        "- Summarize the action steps in plain language.\n"
+        "- Include final follow-up actions such as marking product, documenting changes, or notifying the specialist.\n"
+        "- End with: 'Source: <Document name> — <Section title>.'\n\n"
         f"USER QUESTION: {user_input}\n\n"
         f"DOCUMENT SECTIONS:\n" + "\n\n".join(doc_chunks) + "\n\n"
-        "Provide a clear, concise answer. Use bullet points for steps or parameters."
+        "Respond in this format if the user is asking for troubleshooting/methodical steps:\n"
+        "1. Check / symptom\n"
+        "2. If this condition is seen -> action\n"
+        "3. If it continues -> next step\n"
+        "4. Escalate / final control step\n"
+        "5. Document and verify\n"
+        "If the user is asking for a general explanation rather than troubleshooting steps, provide a concise summary based on the document sections provided."
+        "If the user is asking for something simple, such as a definition or a brief explanation, provide a concise and direct answer based on the document sections provided."
     )
 
     try:

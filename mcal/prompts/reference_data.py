@@ -106,76 +106,112 @@ CQ_COLUMN_SEMANTICS = (
 )
 
 DT_CODE_CONTEXT = """
-DT CODE REFERENCE (DTCode → Description → Category):
-SCHEDULED/TECHNO (A codes):
-  A11=Crew Meetings/RPP, A12=Break/Lunch, A13=Training,
-  A21=Start Up Prep, A41=Scheduled PMs, A42=Cleaning,
-  A43=E-Stop/Security Checks, A50/A53=Inventory Control, A51=Legal Holidays
+DT CODE REFERENCE — Code | Full Description | Category | Practical Notes:
 
-QUALITY CHANGE (B/F codes):
-  B13=Rubber on MeasureX, B16=Quality Change, B17=QC Bleeder Cord,
-  B20=Ramp Up/Down from QC, B21=QC Michelin/BFG, B31=QC Rubber Change,
-  B32=QC Skim Change, B33=QC Pace Change, B41=Change Pose Fil Roll,
-  B51=Heat Up Shrink Oven, B71=Waiting Due to Test, B72=Test,
-  F81=Waiting on Creel, F82=Planned Short Creel Changeover
+SCHEDULED / TECHNO (A codes):
+A11 | CREW MEETINGS / RPP | Techno | Used for crew meetings and target discussions
+A12 | BREAK OR LUNCH | Lack of Operators | Not enough crew members present for break relief
+A13 | TRAINING OF PERSONNEL | Training | Training new people
+A21 | START UP PREPARATION | Start Up Prep | Getting the line prepared for start up
+A41 | SCHEDULED P.M.'S | PM | Scheduled preventive maintenance downtime
+A42 | CLEANING | Cleaning | Cleaning of the line
+A43 | E-STOP OR SECURITY CHECKS | Safety | Safety and security checks
+A50 | INVENTORY CONTROL | Planned | Planned inventory control
+A51 | LEGAL HOLIDAYS | Planned | Holiday
+A53 | INVENTORY CONTROL | Planned | Same as A50
+
+QUALITY CHANGE (B / F codes):
+B13 | RUBBER ON MEASUREX | Production | Rubber stopped the MeasureX; had to remove rubber
+B16 | QUALITY CHANGE | Quality Change | Quality or recipe change
+B17 | QUALITY CHANGE - BLEEDER CORD | Quality Change | Had to add bleeder cord for the quality
+B20 | RAMP UP/RAMP DOWN FROM QUALITY CHANGE | Quality Change | Speed ramp associated with a quality change
+B21 | QUALITY CHANGE - MICHELIN/BFG | Quality Change | Quality change between Michelin and BFG specs
+B31 | QC - RUBBER CHANGE | Quality Change | Rubber type/recipe change
+B32 | QC - SKIM CHANGE | Quality Change | Skim thickness setpoint change
+B33 | QC - PACE CHANGE | Quality Change | Pace setpoint change
+B41 | CHANGE POSE FIL ROLL | Quality Change | Had to change out the Pos fil roll to another size
+B51 | HEAT UP SHRINK OVEN | Production | Heat up time for shrink oven
+B71 | WAITING DUE TO TEST | Miscellaneous | Wait for a test on the line
+B72 | TEST | Miscellaneous | Test recipe run
+F81 | WAITING ON CREEL | Quality Change | Next creel was not ready when line finished with current creel
+F82 | PLANNED SHORT CREEL CHANGEOVER | Quality Change | Planned downtime: quality runtime shorter than next quality prep time
 
 LACK OF MATERIAL (C codes):
-  C12=Lack of Fabric, C31=Lack of Rubber, C41=Lack of Separators,
-  C51=Lack of Operators, C52=Lack of Contractors,
-  C61=No Consigne/Technical Support, C71=No Utilities
+C12 | LACK OF FABRIC | Lack of Fabric | No fabric material available
+C31 | LACK OF RUBBER | Lack of Rubber | No rubber available to run
+C41 | LACK OF SEPARATORS | Lack of Separators | Lack of or low on separators
+C51 | LACK OF OPERATORS | Lack of Operators | Not enough crew members present for the shift
+C52 | LACK OF CONTRACTORS | Miscellaneous | Not enough contractors present
+C61 | NO CONSIGNE OR TECHNICAL SUPPORT | Lack of Quality Support | No support from quality team
+C71 | NO UTILITIES | No Utilities | Loss of utilities such as heat or power (e.g. steam, compressed air)
 
-MAINTENANCE (D/Y codes):
-  D11=Mechanical, D21=Electrical, D22=Automation,
-  D61=New Modifications/Equipment, Y10=Parts Not Available
+MAINTENANCE (D / Y codes):
+D11 | MECHANICAL BREAKDOWN | Maintenance | Mechanical machine breakdown
+D21 | ELECTRICAL BREAKDOWN | Maintenance | Electrical machine breakdown
+D22 | AUTOMATION / PLC BREAKDOWN | Maintenance | PLC or automation related breakdown
+D61 | NEW MODIFICATIONS OR EQUIPMENT | Project | New modification or upgrade to machine
+Y10 | PARTS NOT AVAILABLE | Maintenance | Parts not available in J-Store (storeroom)
 
 PRODUCTION EVENTS (E codes):
-  E11=Broken Cables, E12=Crossed Cables, E13=Fabric Contamination,
-  E17=Fabric Fold in Accumulator, E31=Rubber Contamination/Lumps,
-  E32=Rubber Jam on Belt/E-Stop, E33=Cleaning Lower Rubber Supply Pan,
-  E34=Compensator Jam, E41=Edge Trim/Broke Wire, E42=Tissue Stuck on Rollers,
-  E43=Changing Mill Knives, E51=Raw Material Defect,
-  E52=Fabric Shifting/Width Problems, E53=Fabric Split/Slack,
-  E71=Supplemental Cleaning
+E11 | BROKEN CABLES | Production | Cable broken while running
+E12 | CROSSED CABLES | Production | Crossed cables while running
+E13 | CONTAMINATION OF FABRIC | Production | Fabric contamination issue
+E17 | FABRIC FOLD IN ACCUMULATOR | Production | Fabric folded in the accumulator
+E31 | RUBBER CONTAMINATION / LUMPS | Production | Rubber contamination or cured lumps on the belt
+E32 | RUBBER JAM ON BELT OR E-STOP | Production | Rubber jammed a conveyor belt or an e-stop was triggered
+E33 | CLEANING LOWER RUBBER SUPPLY PAN | Production | Cleaning of the lower rubber supply pan
+E34 | COMPENSATOR JAM | Production | Compensator jammed
+E41 | EDGE TRIM PROBLEMS / BROKE WIRE | Production | Edge trim issues; possibly a broken edge trim wire
+E42 | TISSUE STUCK ON ROLLERS | Production | Tissue became stuck on one of the rollers
+E43 | CHANGING MILL KNIVES | Techno | Changing a dull mill knife
+E51 | RAW MATERIAL DEFECT | Production | Issues with incoming raw material quality
+E52 | FABRIC SHIFTING OR WIDTH PROBLEMS | Production | Fabric shifting or width out of spec
+E53 | FABRIC SPLIT OR SLACK | Production | Fabric split or slack condition
+E54 | INCORRECTLY LABELED FABRIC ROLL | Production | Incorrectly labeled fabric roll scanned in
+E61 | PROBLEMS WITH TEST MATERIALS | Miscellaneous | Problems with test materials or products
+E71 | SUPPLEMENTAL CLEANING | Production | Cleaning because of quality issues
 
-OPERATOR/MISC (F/G/I codes):
-  F11=Operator Error, F12=Contractor Error, F13=Waiting Due to BMA,
-  F21=Separators/Coils at Wind-Up, G1=Slow Downs, G11=Accident to Personnel,
-  G21=Evacuation, G22=Speed Loss, I1=Scrap Loss
-
-MINUTE TYPE BREAKDOWN:
-  ProdDTMin  = production/operator-caused downtime
-  MtnDTMin   = unscheduled maintenance downtime during a run
-  SchedDTMin = planned/expected downtime
-  QCMin      = quality/recipe change downtime (shift-level table only)
-  Stop       = minutes the machine was completely stopped
+OPERATOR / MISC (F, G, I codes):
+F11 | OPERATOR ERROR | Operator Error | Operator caused an error
+F12 | CONTRACTOR ERROR | Production | Contractor caused an error
+F13 | WAITING DUE TO BMA | Miscellaneous | BMA work order system was down or faulted
+F21 | SEPARATORS / COILS AT WIND-UP | Packaging Issues | Issues with bad separators or coils at end of production line
+G1  | SLOW DOWN | Slow Downs | Line had to slow down (reason may be in Reason field)
+G11 | ACCIDENT TO PERSONNEL | Miscellaneous | Someone was injured
+G21 | EVACUATION | Planned | Planned evacuation drill
+G22 | SPEED LOSS - REASON NOT ENTERED | Slow Downs | Line slowed down but reason not yet entered
+I1  | SCRAP LOSS | Scrap Loss | Scrap loss event logged
 """
 
 MACHINE_CODE_CONTEXT = """
 MACHINE CODE REFERENCE:
-  ZPMC01=Creel 1,         ZPMC02=Creel 2,          ZPMC03=Manipulators,
-  ZPMC04=Prep Tables 1&2, ZPMC05=Splice Press,      ZPMC06=Calender/Camera System,
-  ZPMC07=MeasureX,        ZPMC08=Brushing Unit,     ZPMC09=Overtension Unit,
-  ZPMC10=Cooling Unit,    ZPMC11=Compensator,       ZPMC12=Pull Group,
-  ZPMC13=Wind-Up,         ZPMC17=Scrap Machine,     ZPMC18=CTNC Machine,
-  ZPMCLAB=Lab,            ZPME14=Extruder 1,        ZPME15=Extruder 2,
-  ZPME16=Mill,            ZPMCGE=General Equipment
+  ZPMC01=Creel 1,        ZPMC02=Creel 2,         ZPMC03=Manipulators,
+  ZPMC04=Prep Tables 1&2, ZPMC05=Splice Press,   ZPMC06=Calender/Camera System,
+  ZPMC07=MeasureX,       ZPMC08=Brushing Unit,   ZPMC09=Overtension Unit,
+  ZPMC10=Cooling Unit,   ZPMC11=Compensator,     ZPMC12=Pull Group,
+  ZPMC13=Wind-Up,        ZPMC17=Scrap Machine,   ZPMC18=CTNC Machine,
+  ZPMCLAB=Lab,           ZPME14=Extruder 1,      ZPME15=Extruder 2,
+  ZPME16=Mill,           ZPMCGE=General Equipment
+  Assembly codes add a suffix (e.g. ZPMC13-02 = Wind-Up sub-assembly 2).
 """
 
 SCRAP_CONTEXT = """
 SCRAP COLUMN REFERENCE:
-  Wgt M2                 = Weight per square meter for the quality (grams)
   WgdBOSCableScrapKGs    = Bare cable scrap at series start (setup)
   WgdRubberScrapKgs      = Rubber scrap during production
-  WgdCTNCTissueScrapKGs  = Tissue scrap at the CTNC repair post
+  WgdCTNCTissueScrapKGs  = Tissue scrap removed at the CTNC repair post
   WgdCLTissueScrapKGs    = Tissue scrap created during production
   WgdEOSCableScrapKgs    = Bare cable scrap at series end (slowdown)
   TotalScrapKGs          = Sum of all scrap types for the shift record
   Scrap_Sq_Meters        = Total scrap in square meters of tissue
+  Wgt M2                 = Weight per square meter for the quality (grams)
   Quality                = Rubber recipe/quality code being run
   Crew                   = Crew number who ran the shift
   Shift                  = M (Morning 07:30-19:30) or E (Evening 19:30-07:30)
-NOTE: Records are per-shift. Always SUM when reporting totals for a series.
+NOTE: Records are per-shift, so a series spanning multiple shifts has multiple rows.
+Always aggregate (SUM) when reporting totals for a series.
 """
+
 
 SANDBOX_RULES = (
     "SANDBOX RULES — critical, violations cause NameError crashes:\n"

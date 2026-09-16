@@ -403,7 +403,7 @@ app.layout = html.Div(
                                     "color": GRAY,
                                 },
                             ),
-                            accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.md",
+                            accept=".pdf,.doc,.docx,.xlsx,.xls,.csv,.txt,.md",
                             multiple=False,
                             style={"flexShrink": "0"},
                         ),
@@ -730,6 +730,7 @@ def handle_upload_confirm(confirm_clicks, cancel_clicks, pending, description,
             _load_tabular_sheets, _normalize_sheets, save_doc_dataframe,
             _strip_copy_suffix,
         )
+        from core.vector_store import ingest_uploaded_document
         is_tabular = False
         data_path  = None
         sheet_meta = []
@@ -788,6 +789,20 @@ def handle_upload_confirm(confirm_clicks, cancel_clicks, pending, description,
             "doc_overview":  "",
         })
         save_doc_index(entries)
+
+        ingest_uploaded_document(
+            {
+                "doc_id": file_path,
+                "filename": filename,
+                "file_path": file_path,
+                "text_path": text_path,
+                "folder": folder,
+                "subfolder": subfolder,
+                "uploaded_by": uploader_name,
+                "description": description,
+            },
+            extracted_text,
+        )
 
         from core.notifications import send_notification_email
         send_notification_email(

@@ -201,6 +201,24 @@ def extract_pg_params(user_input: str, memory: list) -> dict | None:
         params["is_broad_query"] = bool(params.get("is_broad_query", False))
         params["is_ambiguous"]   = bool(params.get("is_ambiguous", False))
 
+        # Dynamic regex parsing for relative shift counts
+        import re
+        from datetime import datetime, timedelta
+        shift_match = re.search(r'(?:last|past|previous)\s+(\d+)\s+shifts?', user_input.lower())
+        single_shift = re.search(r'(?:last|past|previous)\s+shift\b', user_input.lower())
+
+        if shift_match:
+            n = int(shift_match.group(1))
+            date_end = datetime.now()
+            date_start = date_end - timedelta(hours=n * 12)
+            params["date_start"] = date_start.strftime("%Y-%m-%d")
+            params["date_end"] = date_end.strftime("%Y-%m-%d")
+        elif single_shift:
+            date_end = datetime.now()
+            date_start = date_end - timedelta(hours=12)
+            params["date_start"] = date_start.strftime("%Y-%m-%d")
+            params["date_end"] = date_end.strftime("%Y-%m-%d")
+
         logger.info("Extracted PG params: %s", params)
         return params
 

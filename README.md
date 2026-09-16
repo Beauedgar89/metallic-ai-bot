@@ -2,6 +2,28 @@
 
 This document explains how the app works end-to-end, starting when a user opens the UI and submits a prompt, then tracing routing, parameter extraction, dispatcher execution, and response rendering.
 
+## 0. Quick Flow Map
+
+1. User submits a prompt in Dash chat UI (`show_thinking`).
+2. User turn is saved to `data/chat_history.json`; temporary "Thinking..." bubble appears.
+3. `get_llm_response` starts and first checks pending interactive flows:
+    - add-record continuation
+    - doc-download selection
+    - export format selection
+4. If no pending flow handles the message, router classifies the request bucket.
+5. Bucket-specific extractor runs (`extract_params` or `extract_pg_params`) when needed.
+6. Dispatcher executes one of these paths:
+    - DataFrame path (`STANDARD_REPORT`, `DATA_LOOKUP`, `CUSTOM_CHART`)
+    - SQL path (`SHIFT_*`, maintenance, downtime, scrap, fault, CQ20, rubber)
+    - Document path (`DOC_LOOKUP`, `DOC_DOWNLOAD`)
+    - Memory path (`MEMORY_WRITE`)
+    - Export path (`EXPORT_REQUEST`)
+    - Guided parts entry (`ADD_RECORD`)
+7. Dispatcher returns text and optional figure or file bytes.
+8. Assistant response is saved to chat history and rendered in the UI.
+9. If file bytes are present, Dash triggers immediate download.
+10. In parallel with chat usage, a background thread refreshes cached datasets every 15 minutes.
+
 ## 1. Startup Flow
 
 When you run `python app.py`, this sequence runs:
@@ -9,9 +31,11 @@ When you run `python app.py`, this sequence runs:
 1. `app.py` configures logging.
 2. Dataiku connection smoke test runs via `core.llm_client.test_connection()`.
 3. Memory and document index caches are invalidated.
-4. Persisted chat history is loaded from `data/chat_history.json` using `core.memory_store.load_chat_history()`.
-5. A background thread starts and refreshes data every 15 minutes.
-6. Dash UI is built and served.
+4. A background thread starts and refreshes cached datasets every 15 minutes.
+5. Dash UI is built and served.
+
+Note: chat history is persisted during runtime, but this version initializes
+the in-memory chat UI state empty on startup (no automatic replay from disk).
 
 Key modules involved:
 
@@ -39,7 +63,7 @@ Conversation persistence is split into two layers:
 
 - Saved to `data/chat_history.json`.
 - Uses `core.memory_store.save_chat_history()` after user and assistant turns.
-- Loaded on app start via `load_chat_history()` and rendered back into chat bubbles.
+- Not currently auto-hydrated into the UI at startup.
 
 1. Structured long-term notes (memory actions):
 
@@ -102,6 +126,7 @@ Routing is LLM-based classification in `mcal/router.py` using prompt rules from 
 - `RUBBER_LOOKUP`
 - `DOC_LOOKUP`
 - `DOC_DOWNLOAD`
+- `ADD_RECORD`
 - `MEMORY_WRITE`
 - `EXPORT_REQUEST`
 - `CLARIFY`
@@ -189,6 +214,7 @@ Buckets:
 - Selects relevant documents from index.
 - Retrieves sections/text.
 - Uses LLM to answer from document context.
+- For tabular uploads (`xlsx`/`xls`/`csv`), can route to DataFrame lookup codegen.
 
 1. `DOC_DOWNLOAD` -> `doc_dispatch.py`
 
@@ -200,6 +226,12 @@ Buckets:
 - Selects recent assistant content.
 - Detects output format or asks user.
 - Generates file via `core/export_utils.py` (`pdf`, `docx`, `txt`).
+
+1. `ADD_RECORD` -> `add_record.py`
+
+- Starts a guided, field-by-field flow for parts inventory entries.
+- Reuses pending state until user confirms or cancels.
+- On confirm, appends to the parts inventory workbook and refreshes tabular cache.
 
 ### Clarify fallback
 
@@ -218,7 +250,11 @@ Document upload is callback-driven in `app.py`:
 
 - Extracts text via `core/doc_store.extract_text(...)`.
 - Saves raw file and extracted text.
+- For tabular files, loads sheets, optionally merges same-schema sheets,
+  enforces row limits, and stores JSON data snapshots for lookup.
+- Deduplicates prior versions with copy-suffix normalization (e.g., `file (1).xlsx`).
 - Adds initial document index entry.
+- Sends upload notification email.
 - Pushes indexing payload to `pending-doc-index`.
 
 1. `run_doc_indexing(...)`:
@@ -231,14 +267,21 @@ Document upload is callback-driven in `app.py`:
 
 ## 9. Export and Download Side Flow
 
-`get_llm_response(...)` always checks pending actions first:
+`get_llm_response(...)` always checks pending actions first.
+The `pending-export` store is currently used as a shared pending-state channel
+for three interactive flows:
 
-1. Pending doc download selection:
+1. Add-record continuation (`type = add_record`)
+
+- Captures field answers one step at a time.
+- Supports revise/confirm/cancel semantics.
+
+1. Pending doc download selection (`type = doc_download`)
 
 - Parses user number selection.
 - Reads file bytes and triggers download.
 
-1. Pending export format selection:
+1. Pending export format selection
 
 - Parses PDF/Word/Text.
 - Generates file with `resolve_export(...)`.
@@ -278,10 +321,9 @@ sequenceDiagram
     participant L as LLM Client (core/llm_client.py)
     participant M as Memory Store (core/memory_store.py)
     participant X as Export/Download
+    participant AR as Add-Record Flow
 
     U->>UI: Open app and send prompt
-    UI->>M: load_chat_history() (on startup)
-    M-->>UI: prior conversation
     UI->>UI: show_thinking() adds user bubble + Thinking...
     UI->>M: save_chat_history(user turn)
 
@@ -290,7 +332,11 @@ sequenceDiagram
     L-->>R: bucket name
     R-->>UI: selected bucket
 
-    alt Pending export or document selection exists
+    alt Pending interactive flow exists
+        opt Add record in progress
+            UI->>AR: handle_add_record_response(user reply)
+            AR-->>UI: next field or confirm/cancel result
+        end
         UI->>X: resolve pending format/doc number
         X-->>UI: file bytes + message
         UI->>M: save_chat_history(assistant turn)

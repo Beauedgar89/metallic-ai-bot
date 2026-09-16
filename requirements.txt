@@ -14,6 +14,12 @@ pypdf>=4.0.0
 python-docx>=1.1.0
 fpdf2>=2.7.0
 openpyxl>=3.1.0
+legacy-doc==0.2.1
+textract>=2.1.0
+
+# Vector retrieval / RAG
+chromadb>=0.5.0
+sentence-transformers>=3.0.0
 
 # Config
 python-dotenv>=1.0.0

@@ -7,16 +7,80 @@ persistent bot memory notes.
 
 import json
 import logging
+import re
 from datetime import datetime
 
 from core.llm_client import llm_complete
 from core.memory_store import (
-	load_memory, save_memory, add_note,
-	delete_notes_matching, clear_user_notes, get_user_notes,
+	load_memory as load_memory_store,
+	save_memory as save_memory_store,
+	add_note as add_note_store,
+	delete_notes_matching,
+	clear_user_notes,
+	get_user_notes,
 )
 from mcal.bot_context import build_prompt, format_memory
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_document_delete_target(user_input: str, doc_entries: list) -> str:
+	"""Resolve a delete target from the user text or the newest indexed document."""
+	lower = user_input.lower()
+	recent_patterns = [
+		"delete this file",
+		"delete this document",
+		"remove this file",
+		"remove this document",
+		"delete that file",
+		"delete that document",
+		"remove that file",
+		"remove that document",
+		"delete the file i just uploaded",
+		"delete the document i just uploaded",
+		"delete file i just uploaded",
+		"delete document i just uploaded",
+		"remove the file i just uploaded",
+		"remove the document i just uploaded",
+		"remove file i just uploaded",
+		"remove document i just uploaded",
+		"delete the last file",
+		"delete the latest file",
+		"delete last file",
+		"delete latest file",
+		"remove the last file",
+		"remove the latest file",
+	]
+	if any(p in lower for p in recent_patterns):
+		if doc_entries:
+			return doc_entries[-1].get("filename", "")
+		return ""
+
+	for prefix in ("delete ", "remove "):
+		if user_input.lower().startswith(prefix):
+			remainder = user_input[len(prefix):].strip()
+			remainder = remainder.removeprefix("the ").removeprefix("this ").removeprefix("that ")
+			if remainder.lower().startswith(("document ", "file ")):
+				remainder = remainder.split(None, 1)[1]
+			candidate = remainder.strip().strip('"\'')
+			candidate = re.sub(r"\s+", " ", candidate).strip()
+			candidate = candidate.rstrip("?!")
+			if candidate and candidate.lower() not in {"the", "this", "that", "it"}:
+				return candidate
+
+	patterns = [
+		r"(?:remove|delete)\s+(?:the\s+)?(?:document|file)\s+(.+)$",
+		r"(?:remove|delete)\s+(.+)$",
+	]
+	for pattern in patterns:
+		m = re.search(pattern, user_input, flags=re.IGNORECASE)
+		if m:
+			candidate = m.group(1).strip().strip('"\'')
+			candidate = re.sub(r"\s+", " ", candidate).strip()
+			candidate = candidate.rstrip("?!")
+			if candidate and candidate.lower() not in {"the", "this", "that", "it"}:
+				return candidate
+	return ""
 
 
 def dispatch_memory_write(user_input: str, memory: list) -> tuple:
@@ -24,11 +88,11 @@ def dispatch_memory_write(user_input: str, memory: list) -> tuple:
 	Handle memory save/recall/delete requests.
 	Returns (None, response_text).
 	"""
-	entries     = load_memory()
+	memory_entries = load_memory_store()
 	history_str = format_memory(memory)
 
 	user_notes = [
-		e for e in entries
+		e for e in memory_entries
 		if e.get("type", "user_note") == "user_note"
 	]
 
@@ -65,6 +129,43 @@ def dispatch_memory_write(user_input: str, memory: list) -> tuple:
 		return None, (
 			"I couldn't figure out what memory action you wanted. "
 			"Try: \"Remember that...\" or \"What's in memory?\""
+		)
+
+	# ── Document removal — intercept before memory actions ────────────────
+	remove_triggers = [
+		"remove document", "delete document", "remove file", "delete file",
+		"delete this file", "delete this document", "remove this file",
+		"remove this document", "delete the file i just uploaded",
+		"delete the document i just uploaded", "remove the file i just uploaded",
+		"delete the last file", "delete the latest file",
+	]
+	delete_request = bool(
+		any(t in user_input.lower() for t in remove_triggers)
+		or re.match(
+			r"^\s*(?:delete|remove)\s+(?:the\s+)?(?:document|file\s+)?(?:this\s+|that\s+)?[A-Za-z0-9_./\\() -]+\.(?:doc|docx|pdf|txt|csv|xlsx|xls|md)\b.*$",
+			user_input,
+			flags=re.IGNORECASE,
+		)
+	)
+	if delete_request:
+		from core.doc_store import load_doc_index
+		from core.vector_store import delete_document_and_chunks
+
+		doc_entries = load_doc_index()
+		match_str = _resolve_document_delete_target(user_input, doc_entries)
+		if not match_str:
+			match_str = (parsed.get("delete_match") or "").strip()
+		if not match_str:
+			return None, "Tell me which document to remove — e.g. \"Remove document ZPMC01_02-Creel\""
+
+		result = delete_document_and_chunks(match_str)
+		removed = result["document_entries_removed"]
+		chunks_removed = result["chunks_removed"]
+		if removed == 0:
+			return None, f"No document found matching \"{match_str}\"."
+		return None, (
+			f"Removed {removed} document index entry and {chunks_removed} Chroma chunks for "
+			f"\"{match_str}\"."
 		)
 
 	action = parsed.get("action", "").upper()
@@ -119,8 +220,8 @@ def dispatch_memory_write(user_input: str, memory: list) -> tuple:
 		removed = delete_notes_matching(match_str)
 		if removed == 0:
 			return None, f"I couldn't find a memory entry matching \"{match_str}\"."
-		entries = load_memory()
-		return None, f"Removed {removed} memory entry. {len(entries)} remaining."
+		memory_entries = load_memory_store()
+		return None, f"Removed {removed} memory entry. {len(memory_entries)} remaining."
 
 	# ── ADD ───────────────────────────────────────────────────────────────
 	elif action == "ADD":
@@ -130,11 +231,10 @@ def dispatch_memory_write(user_input: str, memory: list) -> tuple:
 				"I couldn't extract what you wanted me to remember. "
 				"Try: \"Remember that [specific fact].\""
 			)
-		add_note(content)
+		add_note_store(content)
 
 		from core.notifications import send_notification_email
-		from core.memory_store import load_memory
-		total = len(load_memory())
+		total = len(load_memory_store())
 		send_notification_email(
 			subject="[MCal Bot] New Memory Entry Added",
 			body=(
