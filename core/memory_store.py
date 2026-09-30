@@ -15,7 +15,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.core.memory_store")
 
 # ── Default paths — override by passing memory_path to each function ──────
 _DEFAULT_MEMORY_DIR  = Path(__file__).parent.parent / "data"

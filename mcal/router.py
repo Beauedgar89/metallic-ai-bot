@@ -23,7 +23,7 @@ from mcal.prompts.extractor_prompts import (
     EXTRACT_PG_PARAMS_PROMPT,
 )
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.router")
 
 
 # ── Router ────────────────────────────────────────────────────────────────

@@ -28,7 +28,7 @@ from mcal.bot_context import build_system_context
 from mcal.prompts.reference_data import DT_CODE_CONTEXT, MACHINE_CODE_CONTEXT, SCRAP_CONTEXT
 from mcal.data_loader import get_data
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.shift_summary")
 
 
 def dispatch_shift_summary(params: dict, user_input: str, memory: list) -> tuple:

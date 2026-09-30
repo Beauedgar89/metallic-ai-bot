@@ -11,7 +11,7 @@ from core.sql_utils import pg_query, validate, validate_int, safe_quote, build_w
 from mcal.config import TBL_SHIFT_CALENDAR, PG_CONNECTION
 from mcal.bot_context import build_system_context
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.shift_lookup")
 
 
 def dispatch_shift_lookup(params: dict, user_input: str, memory: list) -> tuple:

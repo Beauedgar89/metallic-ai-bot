@@ -6,6 +6,8 @@ Wires all modules together into a running Dash app.
 """
 
 import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 import traceback
 from datetime import datetime
 from threading import Event, Thread
@@ -58,12 +60,34 @@ from mcal.dispatchers.custom_chart  import dispatch_custom_chart
 # ---------------------------------------------------------------------------
 # Logging
 # ---------------------------------------------------------------------------
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+# logging.basicConfig(
+#     level=logging.INFO,
+#     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+#     datefmt="%Y-%m-%d %H:%M:%S",
+# )
+
+BASE_DIR = Path(__file__).resolve().parent
+LOG_DIR = BASE_DIR / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+
+formatter = logging.Formatter(
+    "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
-)
+)    
+
 logger = logging.getLogger("app")
+logger.setLevel(logging.INFO)
+logger.propagate = False
+
+file_handler = RotatingFileHandler(
+    LOG_DIR / "app.log", 
+    maxBytes=10*1024*1024,
+    backupCount=5,
+    encoding = "utf-8",
+)
+
+file_handler.setFormatter(formatter)
+logger.addHandler(file_handler)
 
 _DATA_REFRESH_MINUTES = 15
 _refresh_stop_event = Event()

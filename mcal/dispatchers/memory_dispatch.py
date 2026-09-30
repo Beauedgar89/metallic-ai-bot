@@ -21,7 +21,7 @@ from core.memory_store import (
 )
 from mcal.bot_context import build_prompt, format_memory
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.memory_dispatch")
 
 
 def _resolve_document_delete_target(user_input: str, doc_entries: list) -> str:

@@ -11,13 +11,14 @@ logic lives here.
 from mcal.config import PURPOSE_TO_MODEL, DEFAULT_MODEL
 import os
 import logging
+from pathlib import Path
 from datetime import datetime
 from dotenv import load_dotenv
 import urllib3
 
 load_dotenv()
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.core.llm_client")
 
 # ── Connection config from .env ───────────────────────────────────────────
 DATAIKU_HOST        = os.getenv("DATAIKU_HOST")

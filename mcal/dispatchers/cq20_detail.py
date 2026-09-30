@@ -12,7 +12,7 @@ from mcal.config import TBL_CQ20_DETAIL, PG_CONNECTION, FAULT_VIEWER_URL, CQ_REP
 from mcal.bot_context import build_system_context
 from mcal.data_loader import get_data
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.cq20_detail")
 
 
 def dispatch_cq20_detail(params: dict, user_input: str, memory: list) -> tuple:

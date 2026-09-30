@@ -10,7 +10,7 @@ before any code is executed.
 import re
 import logging
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.core.sandbox")
 
 # ── Safe builtins whitelist ───────────────────────────────────────────────
 _SAFE_BUILTINS = {

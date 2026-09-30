@@ -13,7 +13,7 @@ import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.core.notifications")
 
 SMTP_HOST    = "notesgweur.michelin.com"
 SMTP_PORT    = 465

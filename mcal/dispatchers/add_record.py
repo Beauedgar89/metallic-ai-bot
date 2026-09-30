@@ -10,7 +10,7 @@ import logging
 from core.doc_store import find_parts_inventory_entry
 from mcal.config import PARTS_INVENTORY_COLUMNS, PARTS_FIELD_PROMPTS
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.add_record")
 
 
 def dispatch_add_record(memory: list) -> tuple:

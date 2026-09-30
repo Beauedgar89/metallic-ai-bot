@@ -12,7 +12,7 @@ from mcal.config import TBL_WGD_SCRAP, PG_CONNECTION
 from mcal.bot_context import build_system_context
 from mcal.prompts.reference_data import SCRAP_CONTEXT
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.scrap_lookup")
 
 
 def dispatch_scrap_lookup(params: dict, user_input: str, memory: list) -> tuple:

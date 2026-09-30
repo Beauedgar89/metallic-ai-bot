@@ -1,0 +1,21 @@
+2026-09-28 12:16:29 | INFO     | app | Starting MCal AI Assistant...
+2026-09-28 12:16:30 | INFO     | app | Memory and doc index reloaded
+2026-09-28 12:16:31 | INFO     | app | Background refresh thread started (15 min interval)
+2026-09-28 12:16:39 | INFO     | app | Background data refresh complete: 3281 series, 92471 rolls
+2026-09-28 12:19:52 | INFO     | app | ROUTER → SHIFT_SUMMARY | How did we run last night?
+2026-09-28 12:24:24 | INFO     | app | ROUTER → DATA_LOOKUP | How many series have been ran in the last 3 months?
+2026-09-28 12:29:30 | INFO     | app | ROUTER → CUSTOM_CHART | Can you generate a chart to show the trend of crew 1's CQ121 over the last 4 mon
+2026-09-28 12:31:47 | INFO     | app | Background data refresh complete: 3281 series, 92474 rolls
+2026-09-28 12:41:29 | INFO     | app | ROUTER → DATA_LOOKUP | Who has the highest CQ20 % average this year?
+2026-09-28 12:42:14 | INFO     | app | ROUTER → DOC_LOOKUP | what documents do you have access to right now?
+2026-09-28 12:46:56 | INFO     | app | Background data refresh complete: 3281 series, 92476 rolls
+2026-09-28 13:02:04 | INFO     | app | Background data refresh complete: 3281 series, 92476 rolls
+2026-09-28 13:17:12 | INFO     | app | Background data refresh complete: 3281 series, 92476 rolls
+2026-09-28 13:32:21 | INFO     | app | Background data refresh complete: 3281 series, 92478 rolls
+2026-09-28 13:47:29 | INFO     | app | Background data refresh complete: 3281 series, 92480 rolls
+2026-09-28 14:02:37 | INFO     | app | Background data refresh complete: 3281 series, 92483 rolls
+2026-09-28 14:17:53 | INFO     | app | Background data refresh complete: 3281 series, 92486 rolls
+2026-09-28 14:33:08 | INFO     | app | Background data refresh complete: 3281 series, 92488 rolls
+2026-09-28 14:48:23 | INFO     | app | Background data refresh complete: 3281 series, 92488 rolls
+2026-09-28 15:03:38 | INFO     | app | Background data refresh complete: 3281 series, 92490 rolls
+2026-09-28 15:18:54 | INFO     | app | Background data refresh complete: 3281 series, 92492 rolls

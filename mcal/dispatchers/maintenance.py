@@ -14,7 +14,7 @@ from mcal.config import TBL_BMA_WORKORDERS, PG_CONNECTION
 from mcal.bot_context import build_system_context
 from mcal.data_loader import get_data
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.maintenance")
 
 METADATA_TRIGGERS = [
     "how far back", "first timestamp", "last timestamp", "oldest", "newest",

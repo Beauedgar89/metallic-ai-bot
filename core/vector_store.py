@@ -15,7 +15,7 @@ from typing import Any, Iterable
 
 from core.llm_client import embed_texts
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.core.vector_store")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"

@@ -12,7 +12,7 @@ from mcal.config import TBL_DOWNTIME_EVENTS, TBL_DT_SHIFT, PG_CONNECTION
 from mcal.bot_context import build_system_context
 from mcal.prompts.reference_data import DT_CODE_CONTEXT, MACHINE_CODE_CONTEXT
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.downtime_lookup")
 
 
 def dispatch_downtime_lookup(params: dict, user_input: str, memory: list) -> tuple:

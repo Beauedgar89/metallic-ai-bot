@@ -14,7 +14,7 @@ from mcal.config import BOT_NAME
 from core.memory_store import build_memory_context_str
 from core.doc_store import load_doc_index, build_doc_keyword_context
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.bot_context")
 
 
 def build_system_context() -> str:

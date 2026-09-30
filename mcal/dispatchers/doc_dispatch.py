@@ -94,7 +94,7 @@ from core.sql_utils import pg_query
 import pandas as pd
 from mcal.bot_context import build_prompt
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.doc_dispatch")
 
 def dispatch_table_lookup(user_input: str, entry: dict) -> tuple:
     """

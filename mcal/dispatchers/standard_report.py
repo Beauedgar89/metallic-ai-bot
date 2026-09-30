@@ -24,7 +24,7 @@ from mcal.cq_report_lib import (
     COLOR_BAD,
 )
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.standard_report")
 
 
 def dispatch_standard(params: dict) -> tuple:

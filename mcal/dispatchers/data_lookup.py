@@ -21,7 +21,7 @@ from mcal.prompts.reference_data import (
 )
 from mcal.sandbox import sandbox_exec
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.data_lookup")
 
 
 def dispatch_data_lookup(user_input: str, memory: list) -> tuple:

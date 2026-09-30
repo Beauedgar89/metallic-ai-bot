@@ -11,7 +11,7 @@ from core.sql_utils import pg_query, safe_quote, build_where_clause
 from mcal.config import TBL_RUBBER_PALLETS, PG_CONNECTION
 from mcal.bot_context import build_system_context
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.rubber_lookup")
 
 
 def dispatch_rubber_lookup(params: dict, user_input: str, memory: list) -> tuple:

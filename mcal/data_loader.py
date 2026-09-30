@@ -16,7 +16,7 @@ import pandas as pd
 
 from mcal.config import DATASET_SERIES, DATASET_ROLLS, ALL_CREWS
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.data_loader")
 
 # ── In-process cache ──────────────────────────────────────────────────────
 _cache: dict = {}

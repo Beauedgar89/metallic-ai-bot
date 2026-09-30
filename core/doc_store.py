@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.core.doc_store")
 
 # ── Storage paths ─────────────────────────────────────────────────────────
 _DATA_DIR      = Path(__file__).parent.parent / "data"

@@ -11,7 +11,7 @@ from datetime import datetime
 
 from core.export_utils import generate_export, detect_format
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.mcal.dispatchers.export_dispatch")
 
 
 def find_export_candidates(memory: list) -> list:
