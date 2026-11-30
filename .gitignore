@@ -1,4 +1,10 @@
 .env
-__pycache__/
-*.pyc
 .venv/
+pycache/
+*.pyc
+.pytest_cache/
+data/bot_memory.json
+data/chat_history.json
+data/doc_index.json
+data/bot_memory_backup/
+data/docs/
