@@ -21,6 +21,7 @@ DSS_PROJECT_KEY = os.environ.get("DATAIKU_PROJECT_KEY", "")
 
 _client = None
 _project = None
+_projects = {}
 
 
 def get_client() -> dataikuapi.DSSClient:
@@ -35,26 +36,68 @@ def get_client() -> dataikuapi.DSSClient:
     return _client
 
 
-def get_project() -> dataikuapi.dataikuapi.dss.project.DSSProject:
+def get_project():
     """Return a cached DSSProject handle."""
     global _project
     if _project is None:
-        client = get_client()
         if not DSS_PROJECT_KEY:
             raise RuntimeError("DATAIKU_PROJECT_KEY must be set in .env")
-        _project = client.get_project(DSS_PROJECT_KEY)
+        _project = get_project_by_key(DSS_PROJECT_KEY)
     return _project
+
+
+def get_project_by_key(project_key: str):
+    """Return a cached DSSProject for the requested project."""
+    if project_key not in _projects:
+        _projects[project_key] = get_client().get_project(project_key)
+    return _projects[project_key]
 
 
 _pg_conn_cache = None
 
 
-# Mapping from SQL table names used in app.py to DSS dataset names in the project.
-# Tables not listed here (e.g. level2_messages) come from external databases that
-# are not replicated into DSS and cannot be accessed via the public API.
-_TABLE_TO_DATASET = {
-    "shift_calendar_12hr": "PK_CREEL_CHANGE_Shift_Calender_12hr_Postgres",
-    "bma_workorders": "PK_BMA_Final_Postgres",
+# Full schema-qualified PostgreSQL names mapped to Dataiku projects and datasets.
+_TABLE_SOURCES = {
+    'iku_sch."PK_CQ_SERIES_REPORT_pk_creel_change_shift_calender_12hr_postgre"': (
+        "PK_CQ_SERIES_REPORT",
+        "PK_CREEL_CHANGE_Shift_Calender_12hr_Postgre",
+        "shift_calendar_12hr",
+    ),
+    'iku_sch."PK_CQ_SERIES_REPORT_pk_bma_final_postgres"': (
+        "PK_CQ_SERIES_REPORT",
+        "PK_BMA_Final_Postgres",
+        "bma_workorders",
+    ),
+    'iku_sch."PK_FAULT_PRINTER_VIEWER_pk_fault_messages_prepared"': (
+        "PK_FAULT_PRINTER_VIEWER",
+        "PK_CQ20_Fault_Printer_Update_copy",
+        "level2_messages",
+    ),
+    'iku_sch."PK_CQ20_ANALYSIS_fault_printer_cq20_cleaned"': (
+        "PK_CQ20_ANALYSIS",
+        "Fault_Printer_CQ20_cleaned",
+        "cq20_detail",
+    ),
+    'iku_sch."PK_CQ20_ANALYSIS_series_rub_pal_info_prepared"': (
+        "PK_CQ20_ANALYSIS",
+        "Series_Rub_Pal_info_prepared",
+        "rubber_pallets",
+    ),
+    'iku_sch."PK_CQ_SERIES_REPORT_mcal_downtime_prepared"': (
+        "PK_CQ_SERIES_REPORT",
+        "MCal_DOWNTIME_prepared",
+        "downtime_events",
+    ),
+    'iku_sch."PK_CQ_SERIES_REPORT_mcal_dt_shift_prepared"': (
+        "PK_CQ_SERIES_REPORT",
+        "Mcal_DT_Shift_prepared",
+        "dt_shift",
+    ),
+    'iku_sch."PK_CQ_SERIES_REPORT_mcal_wgd_scrap"': (
+        "PK_CQ_SERIES_REPORT",
+        "Mcal_Wgd_Scrap",
+        "wgd_scrap",
+    ),
 }
 
 # Cache of loaded DataFrames keyed by table name
@@ -63,52 +106,58 @@ _table_df_cache: dict = {}
 
 def _load_table_df(table_name: str):
     """Load (and cache) a DataFrame for the given logical table name."""
-    import pandas as pd
     if table_name in _table_df_cache:
         return _table_df_cache[table_name]
-    dataset_name = _TABLE_TO_DATASET.get(table_name)
-    if dataset_name is None:
-        raise LookupError(
-            f"Table '{table_name}' has no local dataset mapping. "
-            "This data source is only accessible from within the DSS environment."
-        )
-    df = get_dataset_dataframe(dataset_name)
+    source = _TABLE_SOURCES.get(table_name)
+    if source is None:
+        raise LookupError(f"Table '{table_name}' has no local Dataiku dataset mapping.")
+    project_key, dataset_name, _ = source
+    df = get_dataset_dataframe(dataset_name, project_key)
     _table_df_cache[table_name] = df
     return df
 
 
 def pg_query(sql: str, params=None):
-    """Execute a SQL query against in-memory DataFrames using DuckDB.
-
-    The query must reference only tables listed in _TABLE_TO_DATASET.
-    Columns are loaded from the corresponding DSS dataset.
-    """
+    """Execute SQL against mapped Dataiku datasets using in-memory DuckDB."""
     import re
     import duckdb
-    import pandas as pd
 
-    # Find all table references in FROM / JOIN clauses
-    table_names = re.findall(r'(?:FROM|JOIN)\s+"?(\w+)"?', sql, re.IGNORECASE)
+    if params:
+        sql = sql.format(**params)
 
+    referenced = [
+        table_name
+        for table_name in _TABLE_SOURCES
+        if re.search(
+            rf"\b(?:FROM|JOIN)\s+{re.escape(table_name)}",
+            sql,
+            re.IGNORECASE,
+        )
+    ]
+    if not referenced:
+        raise LookupError("No mapped Dataiku dataset was found in the SQL query.")
+
+    rewritten_sql = sql
     con = duckdb.connect()
-    for tbl in set(table_names):
-        try:
-            df = _load_table_df(tbl)
-            con.register(tbl, df)
-        except LookupError as exc:
-            print(f"[pg_query] Warning: {exc}")
-            # Return empty; caller handles empty DataFrame
-            return pd.DataFrame()
+    for table_name in referenced:
+        _, _, alias = _TABLE_SOURCES[table_name]
+        con.register(alias, _load_table_df(table_name))
+        rewritten_sql = re.sub(
+            re.escape(table_name),
+            alias,
+            rewritten_sql,
+            flags=re.IGNORECASE,
+        )
 
-    result = con.execute(sql).fetchdf()
+    result = con.execute(rewritten_sql).fetchdf()
     con.close()
     return result
 
 
-def get_dataset_dataframe(dataset_name: str):
+def get_dataset_dataframe(dataset_name: str, project_key: str | None = None):
     """Fetch a Dataiku dataset as a pandas DataFrame via the public API."""
     import pandas as pd
-    project = get_project()
+    project = get_project_by_key(project_key) if project_key else get_project()
     dataset = project.get_dataset(dataset_name)
     schema = dataset.get_schema()
     columns = [col["name"] for col in schema["columns"]]

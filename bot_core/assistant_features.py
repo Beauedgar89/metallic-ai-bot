@@ -199,7 +199,7 @@ def dispatch_doc_lookup(user_input, memory, get_llm=None):
                 "Answer the user using only the document content below. "
                 "If not found, say so clearly. Cite document names.\n\n"
                 f"USER QUESTION: {user_input}\n\n"
-                f"DOCUMENT CONTENT:\n{'\n\n'.join(chunks)}"
+                "DOCUMENT CONTENT:\n\n" + "\n\n".join(chunks)
             )
             return None, _llm_complete(get_llm, answer_prompt)
         except Exception:

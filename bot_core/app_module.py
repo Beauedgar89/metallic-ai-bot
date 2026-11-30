@@ -11,16 +11,7 @@ from bot_core import postgres_handlers as pg_handlers_module
 from bot_core import reports as reports_module
 from bot_core import ui as ui_module
 from bot_core import assistant_features as assistant_features_module
-
-try:
-	from bot_shared_documents import extract_text as shared_extract_text
-except Exception:
-	shared_extract_text = None
-
-try:
-	import dataiku
-except Exception:
-	dataiku = None
+from bot_core import llm_tools
 
 _THIS_DIR = os.path.dirname(__file__)
 _LIB_DIRS = [
@@ -30,6 +21,24 @@ _LIB_DIRS = [
 for _lib_dir in _LIB_DIRS:
 	if os.path.isdir(_lib_dir) and _lib_dir not in sys.path:
 		sys.path.insert(0, _lib_dir)
+
+try:
+	from bot_shared_documents import extract_text as shared_extract_text
+	from bot_shared_logging import setup_logger
+except Exception:
+	shared_extract_text = None
+	setup_logger = None
+
+try:
+	import dataiku
+except Exception:
+	dataiku = None
+
+logger = (
+	setup_logger("mcal_bot", "mcal_bot.log", os.path.dirname(_THIS_DIR))
+	if setup_logger
+	else __import__("logging").getLogger("mcal_bot")
+)
 
 # Shared library imports
 try:
@@ -118,6 +127,7 @@ DARK_BG = "#0F1117"
 PANEL_BG = "#1A1D27"
 INPUT_BG = "#22263A"
 BORDER_COL = "#2E3354"
+BOT_NAME = "MCal AI Assistant"
 
 LOCAL_MODE = dataiku is None
 LOCAL_MODE_NOTE = (
@@ -159,16 +169,46 @@ CQ_REPORT_URL = "https://andsidiiikuap02.and.michelin.com/webapps/PK_CQ_SERIES_R
 PG_CONNECTION_NAME = "PGSQL"
 
 
-def _get_llm():
+_DEFAULT_MODEL = "azureopenai:CDL-OPENAI-D2-GBL:gpt-5.1-dzs"
+_PURPOSE_TO_MODEL = {
+	"doc_selection": "azureopenai:CDL-OPENAI-D2-GBL:gpt-4.1-mini-dzs",
+	"doc_download_selection": "azureopenai:CDL-OPENAI-D2-GBL:gpt-4.1-mini-dzs",
+	"memory_action_parse": "azureopenai:CDL-OPENAI-D2-GBL:gpt-4.1-mini-dzs",
+	"extract_params": "azureopenai:CDL-OPENAI-D2-GBL:gpt-4o-dzs",
+	"extract_pg_params": "azureopenai:CDL-OPENAI-D2-GBL:gpt-4o-dzs",
+	"router": "azureopenai:CDL-OPENAI-D2-GBL:gpt-4.1-mini-dzs",
+	"general": _DEFAULT_MODEL,
+}
+
+
+def _get_llm(model_id=None):
 	"""Return a Dataiku LLM handle — works both inside DSS and locally via API key."""
-	LLM_ID = "azureopenai:CDL-OPENAI-D2-GBL:gpt-5.1-dzs"
-	if dataiku is not None:
-		client = dataiku.api_client()
-		project = client.get_project(dataiku.default_project_key())
-	else:
-		from dataiku_remote import get_project
-		project = get_project()
-	return project.get_llm(LLM_ID)
+	return llm_tools.get_llm(dataiku, model_id or _DEFAULT_MODEL)
+
+
+def _llm_complete(prompt, purpose="general"):
+	return llm_tools.complete(
+		prompt,
+		purpose,
+		_PURPOSE_TO_MODEL,
+		_DEFAULT_MODEL,
+		_get_llm,
+		logger,
+	)
+
+
+def _build_system_context():
+	return (
+		f"You are {BOT_NAME}, an AI production assistant for the Metallic Calender "
+		"at Michelin US2.\n\n"
+	)
+
+
+def _get_data():
+	return df_series, df_roll, column_maps
+
+
+_safe_quote = routing_module._safe_quote
 
 
 def _pg_query(sql, params=None):
@@ -211,6 +251,30 @@ TBL_RUBBER_PALLETS  = 'iku_sch."PK_CQ20_ANALYSIS_series_rub_pal_info_prepared"'
 TBL_DOWNTIME_EVENTS = 'iku_sch."PK_CQ_SERIES_REPORT_mcal_downtime_prepared"'
 TBL_DT_SHIFT        = 'iku_sch."PK_CQ_SERIES_REPORT_mcal_dt_shift_prepared"'
 TBL_WGD_SCRAP       = 'iku_sch."PK_CQ_SERIES_REPORT_mcal_wgd_scrap"'
+
+DT_CODE_CONTEXT = """
+DT code context:
+D11=Mechanical, D21=Electrical, D22=Automation, Y10=Parts Not Available.
+ProdDTMin is production/operator downtime; MtnDTMin is unscheduled maintenance;
+SchedDTMin is planned downtime; QCMin is quality-change downtime.
+"""
+
+MACHINE_CODE_CONTEXT = """
+MACHINE CODE REFERENCE:
+ZPMC01=Creel 1, ZPMC02=Creel 2, ZPMC03=Manipulators, ZPMC04=Prep Tables 1&2,
+ZPMC05=Splice Press, ZPMC06=Calender/Camera System, ZPMC07=MeasureX,
+ZPMC08=Brushing Unit, ZPMC09=Overtension Unit, ZPMC10=Cooling Unit,
+ZPMC11=Compensator, ZPMC12=Pull Group, ZPMC13=Wind-Up, ZPMC17=Scrap Machine,
+ZPMC18=CTNC Machine, ZPMCLAB=Lab, ZPME14=Extruder 1, ZPME15=Extruder 2,
+ZPME16=Mill, ZPMCGE=General Equipment.
+"""
+
+SCRAP_CONTEXT = """
+SCRAP COLUMN REFERENCE:
+WgdBOSCableScrapKGs, WgdRubberScrapKgs, WgdCTNCTissueScrapKGs,
+WgdCLTissueScrapKGs, WgdEOSCableScrapKgs, TotalScrapKGs, Scrap_Sq_Meters.
+Records are per shift; aggregate totals for multi-shift series.
+"""
 
 
 def route_question(user_input, memory):
@@ -1247,84 +1311,118 @@ CREW_DATA_NOTE = (
 )
 
 # Rebind extracted domain logic so callbacks use module implementations.
-route_question = lambda user_input, memory: routing_module.route_question(user_input, memory, _get_llm)
-extract_params = lambda user_input, memory: routing_module.extract_params(user_input, memory, _get_llm)
-extract_pg_params = lambda user_input, memory: routing_module.extract_pg_params(user_input, memory, _get_llm)
+route_question = lambda user_input, memory: routing_module.route_question(
+	user_input, memory, _build_system_context, _llm_complete, logger
+)
+extract_params = lambda user_input, memory: routing_module.extract_params(
+	user_input, memory, _llm_complete, logger
+)
+extract_pg_params = lambda user_input, memory: routing_module.extract_pg_params(
+	user_input, memory, _llm_complete, logger
+)
 dispatch_shift_lookup = lambda params, user_input, memory: pg_handlers_module.dispatch_shift_lookup(
 	params,
 	user_input,
 	memory,
-	_pg_query,
-	_get_llm,
-	TBL_SHIFT_CALENDAR,
-	SHIFT_CALENDAR_URL,
+	TBL_SHIFT_CALENDAR=TBL_SHIFT_CALENDAR,
+	build_system_context=_build_system_context,
+	llm_complete=_llm_complete,
+	pg_query=_pg_query,
+	safe_quote=_safe_quote,
+	logger=logger,
 )
 dispatch_maintenance_lookup = lambda params, user_input, memory: pg_handlers_module.dispatch_maintenance_lookup(
 	params,
 	user_input,
 	memory,
-	_pg_query,
-	_get_llm,
-	TBL_MAINTENANCE_ORDERS,
-	MAINTENANCE_ORDERS_URL,
+	TBL_BMA_WORKORDERS=TBL_BMA_WORKORDERS,
+	build_system_context=_build_system_context,
+	get_data=_get_data,
+	llm_complete=_llm_complete,
+	pg_query=_pg_query,
+	safe_quote=_safe_quote,
+	logger=logger,
 )
 dispatch_fault_lookup = lambda params, user_input, memory: pg_handlers_module.dispatch_fault_lookup(
 	params,
 	user_input,
 	memory,
-	_pg_query,
-	_get_llm,
-	TBL_LEVEL2_MESSAGES,
-	FAULT_VIEWER_URL,
+	FAULT_VIEWER_URL=FAULT_VIEWER_URL,
+	TBL_LEVEL2_MESSAGES=TBL_LEVEL2_MESSAGES,
+	build_system_context=_build_system_context,
+	llm_complete=_llm_complete,
+	pg_query=_pg_query,
+	safe_quote=_safe_quote,
+	logger=logger,
 )
 dispatch_cq20_detail = lambda params, user_input, memory: pg_handlers_module.dispatch_cq20_detail(
 	params,
 	user_input,
 	memory,
-	_pg_query,
-	_get_llm,
-	TBL_CQ20_DETAIL,
-	CQ20_DETAIL_URL,
+	CQ_REPORT_URL=CQ_REPORT_URL,
+	FAULT_VIEWER_URL=FAULT_VIEWER_URL,
+	TBL_CQ20_DETAIL=TBL_CQ20_DETAIL,
+	build_system_context=_build_system_context,
+	get_data=_get_data,
+	llm_complete=_llm_complete,
+	pg_query=_pg_query,
+	safe_quote=_safe_quote,
+	logger=logger,
 )
 dispatch_rubber_lookup = lambda params, user_input, memory: pg_handlers_module.dispatch_rubber_lookup(
 	params,
 	user_input,
 	memory,
-	_pg_query,
-	_get_llm,
-	TBL_RUBBER_PALLETS,
-	RUBBER_PALLET_URL,
+	TBL_RUBBER_PALLETS=TBL_RUBBER_PALLETS,
+	build_system_context=_build_system_context,
+	llm_complete=_llm_complete,
+	pg_query=_pg_query,
+	safe_quote=_safe_quote,
+	logger=logger,
 )
 dispatch_downtime_lookup = lambda params, user_input, memory: pg_handlers_module.dispatch_downtime_lookup(
 	params,
 	user_input,
 	memory,
-	_pg_query,
-	_get_llm,
-	TBL_DOWNTIME_EVENTS,
-	TBL_DT_SHIFT,
-	TBL_WGD_SCRAP,
-	CQ_REPORT_URL,
+	DT_CODE_CONTEXT=DT_CODE_CONTEXT,
+	MACHINE_CODE_CONTEXT=MACHINE_CODE_CONTEXT,
+	TBL_DOWNTIME_EVENTS=TBL_DOWNTIME_EVENTS,
+	TBL_DT_SHIFT=TBL_DT_SHIFT,
+	build_system_context=_build_system_context,
+	llm_complete=_llm_complete,
+	pg_query=_pg_query,
+	safe_quote=_safe_quote,
+	logger=logger,
 )
 dispatch_shift_summary = lambda params, user_input, memory: pg_handlers_module.dispatch_shift_summary(
 	params,
 	user_input,
 	memory,
-	_pg_query,
-	_get_llm,
-	TBL_DT_SHIFT,
-	TBL_DOWNTIME_EVENTS,
-	TBL_WGD_SCRAP,
-	CQ_REPORT_URL,
+	DT_CODE_CONTEXT=DT_CODE_CONTEXT,
+	MACHINE_CODE_CONTEXT=MACHINE_CODE_CONTEXT,
+	SCRAP_CONTEXT=SCRAP_CONTEXT,
+	TBL_BMA_WORKORDERS=TBL_BMA_WORKORDERS,
+	TBL_DOWNTIME_EVENTS=TBL_DOWNTIME_EVENTS,
+	TBL_SHIFT_CALENDAR=TBL_SHIFT_CALENDAR,
+	TBL_WGD_SCRAP=TBL_WGD_SCRAP,
+	build_system_context=_build_system_context,
+	get_data=_get_data,
+	llm_complete=_llm_complete,
+	pg_query=_pg_query,
+	safe_quote=_safe_quote,
+	logger=logger,
 )
 dispatch_scrap_lookup = lambda params, user_input, memory: pg_handlers_module.dispatch_scrap_lookup(
 	params,
 	user_input,
 	memory,
-	_pg_query,
-	_get_llm,
-	TBL_WGD_SCRAP,
-	CQ_REPORT_URL,
+	SCRAP_CONTEXT=SCRAP_CONTEXT,
+	TBL_WGD_SCRAP=TBL_WGD_SCRAP,
+	build_system_context=_build_system_context,
+	llm_complete=_llm_complete,
+	pg_query=_pg_query,
+	safe_quote=_safe_quote,
+	logger=logger,
 )
 dispatch_doc_lookup = lambda user_input, memory: assistant_features_module.dispatch_doc_lookup(
 	user_input,
@@ -1374,12 +1472,6 @@ dispatch_standard = lambda params, df_series, df_roll, column_maps: reports_modu
 	OVERALL_CQ20_TARGET,
 )
 
-# Prefer modular routing/extractor implementations so bucket changes stay centralized.
-route_question = lambda user_input, memory: routing_module.route_question(user_input, memory, _get_llm)
-extract_params = lambda user_input, memory: routing_module.extract_params(user_input, memory, _get_llm)
-extract_pg_params = lambda user_input, memory: routing_module.extract_pg_params(user_input, memory, _get_llm)
-
-
 thinking_bubble = ui_module.build_thinking_bubble(html, INPUT_BG, GRAY, BORDER_COL)
 
 app.layout = ui_module.build_layout(
@@ -1394,6 +1486,7 @@ app.layout = ui_module.build_layout(
 	BORDER_COL,
 	LOCAL_MODE,
 	CQ_REPORT_URL,
+	BOT_NAME,
 )
 
 ui_module.register_callbacks(

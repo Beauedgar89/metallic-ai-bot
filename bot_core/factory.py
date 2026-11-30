@@ -1,10 +1,13 @@
+import os
+
 from .config import BotConfig
-from . import app_module
+from .legacy_loader import load_legacy_module
 
 
 def create_bot_app(config: BotConfig | None = None):
     cfg = config or BotConfig()
-    core = app_module
+    base_dir = os.path.dirname(os.path.dirname(__file__))
+    core = load_legacy_module(base_dir, cfg.app_module_filename)
 
     # Optional metadata override if the module exposes BOT_NAME.
     if hasattr(core, "BOT_NAME"):
@@ -13,6 +16,8 @@ def create_bot_app(config: BotConfig | None = None):
     app = getattr(core, "app", None)
     server = getattr(core, "server", None)
     if app is None or server is None:
-        raise RuntimeError("bot_core.app_module did not expose app/server")
+        raise RuntimeError(
+            f"Bot module {cfg.app_module_filename!r} did not expose app/server"
+        )
 
     return app, server

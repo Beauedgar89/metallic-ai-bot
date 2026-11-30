@@ -48,6 +48,7 @@ def dispatch_standard(
         families=families,
     )
 
+    # ----- series detail -----
     if report_type == "series":
         series_data = filtered[filtered["Ser_ID"] == series_id]
         if series_data.empty:
@@ -91,6 +92,7 @@ def dispatch_standard(
         )
         return fig, summary
 
+    # ----- single CQ focus -----
     if report_type == "cq_focus":
         cq_code = cq_codes[0] if cq_codes else "Total_CQ20"
         count_col = cq_to_ser_count.get(cq_code)
@@ -123,22 +125,27 @@ def dispatch_standard(
         roll_count_col = cq_to_roll_count.get(cq_code)
         roll_length_col = cq_to_roll_length.get(cq_code)
 
-        if roll_count_col and roll_count_col in filtered_rolls.columns and roll_length_col and roll_length_col in filtered_rolls.columns:
+        if (
+            roll_count_col
+            and roll_count_col in filtered_rolls.columns
+            and roll_length_col
+            and roll_length_col in filtered_rolls.columns
+        ):
             crew_grp = (
                 filtered_rolls.groupby("_Crew")
                 .agg(Length=(roll_length_col, "sum"), TotalLen=("Roll Length", "sum"))
                 .reset_index()
             )
-            crew_grp["Pct"] = crew_grp.apply(lambda r: (r["Length"] / r["TotalLen"] * 100) if r["TotalLen"] > 0 else 0, axis=1)
+            crew_grp["Pct"] = crew_grp.apply(
+                lambda r: (r["Length"] / r["TotalLen"] * 100) if r["TotalLen"] > 0 else 0, axis=1
+            )
             crew_grp = crew_grp[crew_grp["Pct"] > 0].sort_values("Pct", ascending=False)
 
-            chart_df = pd.DataFrame(
-                {
-                    "CQ": [f"Crew {int(c)}" for c in crew_grp["_Crew"]],
-                    "Pct_Length": crew_grp["Pct"].round(3).values,
-                    "Raw_Length": crew_grp["Length"].values,
-                }
-            )
+            chart_df = pd.DataFrame({
+                "CQ": [f"Crew {int(c)}" for c in crew_grp["_Crew"]],
+                "Pct_Length": crew_grp["Pct"].round(3).values,
+                "Raw_Length": crew_grp["Length"].values,
+            })
 
             fig = build_bar_chart(
                 chart_df,
@@ -157,6 +164,7 @@ def dispatch_standard(
 
         return None, f"No roll-level data available for {cq_code} crew breakdown."
 
+    # ----- multi-CQ comparison -----
     if report_type == "multi_cq":
         length_rows = []
         for code in cq_codes:
@@ -178,7 +186,8 @@ def dispatch_standard(
         summary = f"CQ Comparison - {period}  |  {total_series} series\n\n" + "\n\n".join(bullets[:4])
         return fig, summary
 
-    if report_type == "aggregate":
+    # ----- aggregate / totalized (same chart, slightly different titles) -----
+    if report_type in ("aggregate", "totalized"):
         length_rows = []
         for code in all_cq_codes:
             len_col = cq_to_ser_length.get(code)
@@ -192,44 +201,17 @@ def dispatch_standard(
 
         length_rows.sort(key=lambda x: -x["Pct_Length"])
 
-        crew_label = f"Crew {', '.join(str(c) for c in crews)}" if crews else ""
-        fam_label = f"Family {', '.join(families)}" if families else ""
-        title_parts = [p for p in [crew_label, fam_label] if p]
-        title = " + ".join(title_parts) if title_parts else "All Production"
+        if report_type == "aggregate":
+            crew_label = f"Crew {', '.join(str(c) for c in crews)}" if crews else ""
+            fam_label = f"Family {', '.join(families)}" if families else ""
+            title_parts = [p for p in [crew_label, fam_label] if p]
+            title = " + ".join(title_parts) if title_parts else "All Production"
+        else:
+            title = "All Production"
 
         fig = build_bar_chart(
             pd.DataFrame(length_rows),
             title=f"CQ Defect Length - {title}",
-            subtitle=f"{period}  |  Total Length: {int(total_length):,} m",
-            y_label="% of Total Length",
-        )
-        avg_d = float(filtered["DRollPercent"].mean())
-        d_icon = "OK" if avg_d > 95 else "WARN"
-        top_cqs = ", ".join(r["CQ"] for r in length_rows[:3])
-        summary = (
-            f"{title} - {period}  |  {total_series} series  |  {int(total_length):,} m\n\n"
-            f"- Avg D Roll %: {avg_d:.1f}% {d_icon}\n\n"
-            f"- Top CQ defects: {top_cqs}"
-        )
-        return fig, summary
-
-    if report_type == "totalized":
-        length_rows = []
-        for code in all_cq_codes:
-            len_col = cq_to_ser_length.get(code)
-            count_col = cq_to_ser_count.get(code)
-            if not count_col or count_col not in filtered.columns:
-                continue
-            raw = float(filtered[len_col].fillna(0).sum()) if len_col and len_col in filtered.columns else 0
-            pct = (raw / total_length * 100) if total_length > 0 else 0
-            if pct > 0:
-                length_rows.append({"CQ": code, "Pct_Length": round(pct, 3), "Raw_Length": raw})
-
-        length_rows.sort(key=lambda x: -x["Pct_Length"])
-
-        fig = build_bar_chart(
-            pd.DataFrame(length_rows),
-            title="CQ Defect Length as % of Total Production Length",
             subtitle=f"{period}  |  {total_series} series  |  {int(total_length):,} m",
             y_label="% of Total Length",
         )
@@ -237,10 +219,12 @@ def dispatch_standard(
         avg_cq20 = float(filtered["TotCQ20SerLenPerc"].mean()) if "TotCQ20SerLenPerc" in filtered.columns else 0
         d_icon = "OK" if avg_d > 95 else "WARN"
         cq20_icon = "OK" if avg_cq20 <= overall_cq20_target else "WARN"
+        top_cqs = ", ".join(r["CQ"] for r in length_rows[:3])
         summary = (
-            f"Period Overview - {period}  |  {total_series} series  |  {int(total_length):,} m\n\n"
+            f"{title} - {period}  |  {total_series} series  |  {int(total_length):,} m\n\n"
             f"- Avg D Roll %: {avg_d:.1f}% {d_icon}\n\n"
-            f"- Avg CQ20 %: {avg_cq20:.3f}% vs target {overall_cq20_target:.2f}% {cq20_icon}"
+            f"- Avg CQ20 %: {avg_cq20:.3f}% vs target {overall_cq20_target:.2f}% {cq20_icon}\n\n"
+            f"- Top CQ defects: {top_cqs}"
         )
         return fig, summary
 
